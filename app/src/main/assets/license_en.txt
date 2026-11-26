@@ -1,0 +1,39 @@
+LICENSE AGREEMENT
+Slovo for Android · revision 1 · November 2026
+
+By using Slovo for Android (the “App”) you agree to these terms. If you do not agree, do not use the App.
+
+1. WHAT IT IS
+The App shows the Bible, songs, texts, presentations, images, video and speech captions during church services and other gatherings.
+
+2. USE
+You may use the App free of charge — in church, at home, at any gathering and on any number of devices. You may pass the App on to others, unmodified and free of charge. You may not sell the App.
+
+3. RIGHTS
+All rights in the App belong to its authors. The source code, where published, is available under the terms stated in the project repository.
+
+4. YOUR CONTENT
+You are responsible for what you show — texts, images, video, music, presentations. Show only what you have the right to show. Bible translations and songbooks downloaded by the App belong to their rights holders and are distributed under their terms.
+
+5. YOUTUBE
+YouTube videos are shown by the official embedded YouTube player and are subject to the YouTube Terms of Service (youtube.com/t/terms). The App does not download or store videos.
+
+6. MICROPHONE AND SPEECH RECOGNITION
+The App does not store microphone audio. If you choose “Android system” or “Whisper over the internet” recognition, the audio of phrases is sent to that service (Google, or the service whose address and key you entered) and processed under its terms. “Vosk” recognition runs on the device itself and sends nothing.
+
+7. NETWORK AND DATA
+The App opens a hall page and a remote on the local network — anyone on the same network can see them. Use the App on a network you trust and set a remote code. The App does not collect or send personal data. It accesses the network only for modules and updates (GitHub), language models (alphacephei.com), YouTube and the services you choose.
+
+8. THIRD-PARTY COMPONENTS
+• Vosk and JNA — Apache License 2.0.
+• libsrt (Haivision) — Mozilla Public License 2.0; source code: github.com/Haivision/srt.
+• Part of the RTSP/RTP code is modelled on libstreaming (© GUIGUI Simon) — Apache License 2.0.
+• Material Icons — Google, Apache License 2.0.
+• The Bible in the translation of P. Kulish, I. Puluj and I. Nechuy-Levytsky — public domain.
+• NDI®. If your build includes NDI output, it contains the NDI library — © Vizrt NDI AB, all rights reserved. NDI® is a registered trademark of Vizrt NDI AB (ndi.video). The App is not a product of Vizrt NDI AB and is not endorsed by it. With respect to the NDI library you may not: modify it or any part of it; reverse engineer, disassemble or decompile it, its code or the protocols it uses, or attempt to do so; circumvent its technical limitations; remove, obscure or alter any proprietary notices. Vizrt NDI AB and its licensors give no warranties regarding the App and, to the extent permitted by law, are not liable for any damages — direct, indirect, incidental or consequential — arising from the use of the App. The App with the NDI library may not be exported or transferred in violation of the export laws of the United States.
+
+9. NO WARRANTY
+The App is provided “as is”. The authors do not warrant that it will work without errors or suit your purpose, and are not liable for any damages arising from its use or the inability to use it — including a disrupted service or lost data. Check the show in advance.
+
+10. CHANGES
+A new version of the App may come with a new revision of this agreement — the App will then show it again.

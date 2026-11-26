@@ -1,0 +1,9 @@
+# Ключ підпису й проміжні файли збірки — не для сховища.
+Службові/
+*.apk
+.DS_Store
+# Рідні бібліотеки сторонніх (NDI, офлайн-розпізнавання) ставляться сценарієм, у сховище не йдуть.
+app/src/main/jniLibs/
+libs/
+app/src/main/assets/ndi_licenses.txt
+app/src/main/assets/srt_license.txt

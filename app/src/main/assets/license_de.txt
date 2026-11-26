@@ -1,0 +1,39 @@
+LIZENZVEREINBARUNG
+Slovo für Android · Fassung 1 · November 2026
+
+Mit der Nutzung von Slovo für Android (die „App“) stimmen Sie diesen Bedingungen zu. Wenn Sie nicht zustimmen, nutzen Sie die App nicht.
+
+1. WAS ES IST
+Die App zeigt Bibel, Lieder, Texte, Präsentationen, Bilder, Videos und Untertitel aus Sprache während Gottesdiensten und anderen Versammlungen.
+
+2. NUTZUNG
+Sie dürfen die App kostenlos nutzen — in der Gemeinde, zu Hause, bei jeder Versammlung und auf beliebig vielen Geräten. Sie dürfen die App unverändert und kostenlos an andere weitergeben. Die App darf nicht verkauft werden.
+
+3. RECHTE
+Alle Rechte an der App liegen bei ihren Autoren. Der Quellcode steht, sofern veröffentlicht, unter den im Projektarchiv genannten Bedingungen zur Verfügung.
+
+4. IHRE INHALTE
+Für das, was Sie zeigen — Texte, Bilder, Videos, Musik, Präsentationen —, sind Sie verantwortlich. Zeigen Sie nur, wozu Sie berechtigt sind. Bibelübersetzungen und Liederbücher, die die App lädt, gehören ihren Rechteinhabern und werden zu deren Bedingungen verbreitet.
+
+5. YOUTUBE
+YouTube-Videos zeigt der offizielle eingebettete YouTube-Player; für sie gelten die YouTube-Nutzungsbedingungen (youtube.com/t/terms). Die App lädt keine Videos herunter und speichert sie nicht.
+
+6. MIKROFON UND SPRACHERKENNUNG
+Die App speichert keinen Mikrofonton. Bei der Erkennung „Android-System“ oder „Whisper über das Internet“ wird der Ton der Sätze an den jeweiligen Dienst gesendet (Google oder der Dienst, dessen Adresse und Schlüssel Sie eingetragen haben) und zu dessen Bedingungen verarbeitet. Die Erkennung „Vosk“ läuft auf dem Gerät selbst und sendet nichts.
+
+7. NETZWERK UND DATEN
+Die App öffnet im lokalen Netz eine Saal-Seite und eine Fernbedienung — jeder im selben Netz kann sie sehen. Nutzen Sie die App in einem Netz, dem Sie vertrauen, und legen Sie einen Code für die Fernbedienung fest. Die App sammelt und versendet keine persönlichen Daten. Auf das Netz greift sie nur für Module und Updates (GitHub), Sprachmodelle (alphacephei.com), YouTube und die von Ihnen gewählten Dienste zu.
+
+8. KOMPONENTEN DRITTER
+• Vosk und JNA — Apache-Lizenz 2.0.
+• libsrt (Haivision) — Mozilla Public License 2.0; Quellcode: github.com/Haivision/srt.
+• Ein Teil des RTSP/RTP-Codes folgt dem Vorbild von libstreaming (© GUIGUI Simon) — Apache-Lizenz 2.0.
+• Material Icons — Google, Apache-Lizenz 2.0.
+• Die Bibel in der Übersetzung von P. Kulisch, I. Puluj und I. Netschuj-Lewyzkyj — gemeinfrei.
+• NDI®. Enthält Ihr Build die NDI-Ausgabe, so enthält er die NDI-Bibliothek — © Vizrt NDI AB, alle Rechte vorbehalten. NDI® ist eine eingetragene Marke der Vizrt NDI AB (ndi.video). Die App ist kein Produkt der Vizrt NDI AB und wird von ihr nicht unterstützt. Bezüglich der NDI-Bibliothek ist es Ihnen untersagt: sie oder Teile davon zu verändern; sie, ihren Code oder die von ihr verwendeten Protokolle zurückzuentwickeln, zu disassemblieren oder zu dekompilieren oder dies zu versuchen; ihre technischen Beschränkungen zu umgehen; Schutzrechtshinweise zu entfernen, zu verdecken oder zu ändern. Die Vizrt NDI AB und ihre Lizenzgeber geben keinerlei Gewährleistung für die App und haften, soweit gesetzlich zulässig, nicht für Schäden — unmittelbare, mittelbare, zufällige oder Folgeschäden — aus der Nutzung der App. Die App mit der NDI-Bibliothek darf nicht unter Verstoß gegen die Exportgesetze der USA ausgeführt oder weitergegeben werden.
+
+9. KEINE GEWÄHRLEISTUNG
+Die App wird „wie besehen“ bereitgestellt. Die Autoren gewährleisten nicht, dass sie fehlerfrei arbeitet oder für Ihren Zweck geeignet ist, und haften nicht für Schäden aus ihrer Nutzung oder der Unmöglichkeit der Nutzung — auch nicht für einen gestörten Gottesdienst oder verlorene Daten. Prüfen Sie die Anzeige vorab.
+
+10. ÄNDERUNGEN
+Eine neue Version der App kann eine neue Fassung dieser Vereinbarung enthalten — dann zeigt die App sie erneut.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Тут лише назва програми: рядки інтерфейсу живуть у Words.java чотирма
+     мовами й перемикаються на льоту, без перезапуску вікна. -->
+<resources>
+    <string name="app_name">Слово</string>
+</resources>
