@@ -33,6 +33,16 @@ final class Slide {
     boolean instant;
     /// Порожній слайд від кнопки «Чорний екран» — завжди чорний (на відміну від порожнього залу, де може бути своє тло).
     boolean black;
+    /// Кадр анімації презентації (PresentationPlayer): іде тридцять разів на секунду, тож кнопки й приймачам-«штовхальникам»
+    /// (Chromecast, DLNA кадрами) він не потрібен — вони чекають остаточної картинки.
+    boolean frame;
+    /// Слайд сам веде свій показ кадрами (перехід презентації): `Stage.show` не ставить його, а передає ведення.
+    Takeover takeover;
+
+    interface Takeover {
+        /// `before` — те, що зараз у залі. `true` — перехід узято: слайд з'явиться кадрами, `Stage.show` більше нічого не робить.
+        boolean enter(Slide before);
+    }
 
     static Slide text(int style, String title, String text, String footer) {
         Slide s = new Slide();

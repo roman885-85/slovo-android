@@ -85,6 +85,14 @@ final class Stage {
     /// Показати слайд. «Показати» знімає «Чорний екран» і «Сховати текст» —
     /// як у «Слові»: інакше оператор тисне «Показати», а зал лишається чорним.
     static void show(Slide slide) {
+        // Слайд презентації зі своїм переходом (PowerPoint) веде його кадрами від того, що в залі зараз.
+        // Лише коли зал звичайний: під «Чорним екраном», «Без тексту» чи «Стоп-кадром» перехід нічого б не показав.
+        Slide before = shown();
+        boolean plain = !black && !noText && !frozen && live != null && before.kind != Slide.BLANK;
+        if (plain && slide.takeover != null && slide.takeover.enter(before)) {
+            if (zoom > 1.001f) setZoom(1f, 0.5f, 0.5f);
+            return;
+        }
         live = slide;
         black = false;
         noText = false;

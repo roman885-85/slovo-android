@@ -95,6 +95,11 @@ final class SettingsPanel extends Panel {
                 a.recreate();
             });
         });
+        f.row(R.drawable.ic_slides, W.t("Розкладка екрана"), () -> new String[] {W.t("Авто") + " · " + (a.isWide() ? W.t("планшет") : W.t("телефон")), W.t("Телефон"), W.t("Планшет")}[Prefs.i("layoutMode", 0)], () ->
+            Ui.pick(a, W.t("Розкладка екрана"), new String[] {W.t("Авто (за пристроєм)"), W.t("Телефон"), W.t("Планшет")}, Prefs.i("layoutMode", 0), i -> {
+                Prefs.put("layoutMode", i);
+                a.recreate();
+            }));
         f.row(R.drawable.ic_repeat, W.t("Положення екрана"), () -> new String[] {W.t("Авто (за поворотом)"), W.t("Вертикально"), W.t("Горизонтально")}[Prefs.i("orientation", 0)], () ->
             Ui.pick(a, W.t("Положення екрана"), new String[] {W.t("Авто (за поворотом)"), W.t("Вертикально"), W.t("Горизонтально")}, Prefs.i("orientation", 0), i -> {
                 Prefs.put("orientation", i);

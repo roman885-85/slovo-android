@@ -220,6 +220,9 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
             case "/remote":
                 send(out, "200 OK", "text/html; charset=utf-8", WebPages.remote().getBytes(StandardCharsets.UTF_8));
                 break;
+            case "/ytweb":
+                send(out, "200 OK", "text/html; charset=utf-8", WebPages.youtubeFrame().getBytes(StandardCharsets.UTF_8));
+                break;
             case "/yt":
                 String id = query.get("v");
                 if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) {

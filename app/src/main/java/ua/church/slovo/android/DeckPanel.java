@@ -18,11 +18,23 @@ import org.json.JSONObject;
 ///
 /// Мініатюри сторінок сіткою; дотик — у передпоказ, другий дотик або
 /// «Показати» — у зал; стрілки, клікер і автопоказ гортають сторінки.
+///
+/// Презентація PowerPoint у залі йде зі своїми переходами, анімацією об'єктів,
+/// звуком і відео (`PresentationPlayer`); вимикачі «Ефекти» й «Автоперехід» —
+/// у цій вкладці. Клацання «далі» спершу веде кроки анімації слайда, і лише
+/// потім — на інший слайд.
 final class DeckPanel extends Panel {
 
     private Deck deck;
     private int index;
     private int generation;
+    /// Показ презентації з ефектами: переходи, кроки анімації, звук і відео.
+    final PresentationPlayer player = new PresentationPlayer();
+    /// Перехід слайда саме зараз веде програвач (`Stage.show` передав ведення) — `wentLive` його не запускає вдруге.
+    private boolean tookOver;
+    /// Сторінку щойно змінила стрілка «назад»: слайд тоді встає зібраним і без свого переходу.
+    private boolean back;
+    private TextView effectsChip, autoChip;
     private TextView nameLabel;
     private GridView grid;
     private View empty;
@@ -98,6 +110,25 @@ final class DeckPanel extends Panel {
         nameLabel.setMaxLines(2);
         top.addView(nameLabel, Ui.lp(0, Ui.WRAP, 1));
         top.addView(Ui.button(a, R.drawable.ic_folder, W.t("Відкрити…"), Ui.CARD2, this::pick), Ui.lp(Ui.WRAP, Ui.dp(46), 0, 3));
+        // Ефекти презентації — видимі вимикачі (все «саме» має вимикач).
+        LinearLayout fx = Ui.row(a);
+        fx.setPadding(Ui.dp(11), 0, Ui.dp(11), Ui.dp(4));
+        effectsChip = Ui.chip(a, R.drawable.ic_effects, W.t("Ефекти"), this::toggleEffects);
+        autoChip = Ui.chip(a, R.drawable.ic_timer, W.t("Автоперехід"), this::toggleAuto);
+        effectsChip.setOnLongClickListener(v -> {
+            Ui.info(a, W.t("Ефекти"), W.t("Переходи, анімація об'єктів, звук і відео з презентації. Вимкнено — слайди показуються нерухомими сторінками."));
+            return true;
+        });
+        autoChip.setOnLongClickListener(v -> {
+            Ui.info(a, W.t("Автоперехід"), W.t("Гортати слайди самі, коли в презентації задано час показу"));
+            return true;
+        });
+        fx.addView(effectsChip, Ui.lp(0, Ui.dp(40), 1, 3));
+        fx.addView(autoChip, Ui.lp(0, Ui.dp(40), 1, 3));
+        player.onAdvanceRequest = () -> {
+            // Автоперехід слайда за його таймером — те саме, що клацання «далі», але лише коли презентація веде зал.
+            if (a.liveSource == this) a.stepLive(1);
+        };
         grid = new GridView(a);
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setColumnWidth(Ui.dp(150));
@@ -114,6 +145,7 @@ final class DeckPanel extends Panel {
         android.widget.FrameLayout middle = new android.widget.FrameLayout(a);
         middle.addView(grid, Ui.fill());
         root.addView(top);
+        root.addView(fx);
         root.addView(middle, Ui.lp(Ui.FILL, 0, 1));
         empty = Ui.empty(a, R.drawable.ic_slides, W.t("Презентацію не відкрито"),
             W.t("Відкрийте файл PDF або PowerPoint (.pptx). Сторінки з'являться мініатюрами; гортайте їх стрілками, клікером чи пультом."),
@@ -126,7 +158,24 @@ final class DeckPanel extends Panel {
         return frame;
     }
 
+    private void toggleEffects() {
+        Prefs.put(PresentationPlayer.EFFECTS, !PresentationPlayer.effects());
+        if (!PresentationPlayer.effects()) player.stop();
+        // Те, що лежить у залі першою сторінкою, малюється інакше (з анімацією чи весь).
+        pages.evictAll();
+        labels();
+    }
+
+    private void toggleAuto() {
+        Prefs.put(PresentationPlayer.AUTO, !PresentationPlayer.autoAdvance());
+        labels();
+    }
+
     private void labels() {
+        if (effectsChip != null) {
+            Ui.chipState(effectsChip, W.t("Ефекти"), PresentationPlayer.effects(), Ui.GREEN);
+            Ui.chipState(autoChip, W.t("Автоперехід"), PresentationPlayer.autoAdvance(), Ui.GREEN);
+        }
         if (nameLabel == null) return;
         nameLabel.setText(deck == null ? "" : deck.name + "\n" + W.f("Сторінка %d з %d", index + 1, deck.count()));
         empty.setVisibility(deck == null ? View.VISIBLE : View.GONE);
@@ -172,6 +221,7 @@ final class DeckPanel extends Panel {
     }
 
     private void use(Deck d, int page) {
+        player.stop();
         if (deck != null) deck.close();
         deck = d;
         thumbs.evictAll();
@@ -187,6 +237,12 @@ final class DeckPanel extends Panel {
     void probe(String path) {
         view();
         load(path, new java.io.File(path).getName(), 0, true);
+    }
+
+    /// Для перевірок: вибрати сторінку (з 0) і показати її в залі — як «Показати».
+    void probePage(int i) {
+        if (deck == null) return;
+        go(Math.max(0, Math.min(i, deck.count() - 1)), true);
     }
 
     private void thumb(int i, ImageView into) {
@@ -205,11 +261,16 @@ final class DeckPanel extends Panel {
         }).start();
     }
 
+    private Pptx pptx() { return deck instanceof Pptx ? (Pptx) deck : null; }
+
+    /// Сторінка для зали: слайд, що має ефекти, — у початковому вигляді (об'єкти, які з'являються ефектом, ще не видно);
+    /// решта — як є.
     private Bitmap page(int i) {
         Bitmap b = pages.get(i);
         if (b != null) return b;
         try {
-            b = deck.page(i, 1920);
+            Pptx p = pptx();
+            b = p != null && PresentationPlayer.wants(p, i) ? PresentationPlayer.start(p, i, 1920) : deck.page(i, 1920);
         } catch (Throwable e) {
             return null;
         }
@@ -220,6 +281,7 @@ final class DeckPanel extends Panel {
     /// Перейти на сторінку: намалювати у фоні й тоді показати.
     private void go(int i, boolean live) {
         if (deck == null) return;
+        back = false;
         index = i;
         Prefs.put("deckPage", i);
         adapter.notifyDataSetChanged();
@@ -237,8 +299,51 @@ final class DeckPanel extends Panel {
     @Override
     Slide current() {
         if (deck == null) return null;
-        Bitmap b = page(index);
-        return b == null ? null : Slide.page(b, deck.name + " · " + (index + 1) + "/" + deck.count());
+        final Pptx p = pptx();
+        final int at = index;
+        final boolean wants = p != null && PresentationPlayer.wants(p, at);
+        Bitmap b = null;
+        if (wants && back) {
+            try {
+                b = PresentationPlayer.finished(p, at, 1920);
+            } catch (Throwable ignored) { }
+        }
+        if (b == null) b = page(index);
+        if (b == null) return null;
+        final String label = label(index);
+        Slide slide = Slide.page(b, label);
+        if (wants && !back) {
+            // Власний перехід слайда (PowerPoint) веде програвач кадрами — від того, що в залі зараз.
+            slide.takeover = before -> {
+                if (deck != p) return false;
+                tookOver = player.presentTransition(p, at, label, before);
+                return tookOver;
+            };
+        }
+        return slide;
+    }
+
+    private String label(int at) { return deck.name + " · " + (at + 1) + "/" + deck.count(); }
+
+    /// Слайд пішов у зал: програвач готується до клацань, запускає першу автоматичну дію й звук.
+    @Override
+    void wentLive() {
+        boolean took = tookOver, fromBack = back;
+        tookOver = false;
+        back = false;
+        Pptx p = pptx();
+        if (p == null || !PresentationPlayer.wants(p, index)) {
+            player.stop();
+            return;
+        }
+        if (!took) player.presentStill(p, index, label(index), Stage.live, fromBack);
+    }
+
+    /// Крок усередині слайда, що вже в залі: клацання «далі» з'їдає крок анімації (чи доводить її до кінця).
+    @Override
+    boolean stepInside(int delta) {
+        if (!PresentationPlayer.effects() || !player.hasDeck() || player.index() != index) return false;
+        return delta > 0 ? player.advance() : player.retreat();
     }
 
     @Override
@@ -246,6 +351,7 @@ final class DeckPanel extends Panel {
         if (deck == null) return false;
         int next = index + (delta > 0 ? 1 : -1);
         if (next < 0 || next >= deck.count()) return false;
+        back = delta < 0;
         index = next;
         Prefs.put("deckPage", index);
         adapter.notifyDataSetChanged();
@@ -257,6 +363,7 @@ final class DeckPanel extends Panel {
     @Override
     boolean rewind() {
         if (deck == null) return false;
+        back = false;
         index = 0;
         adapter.notifyDataSetChanged();
         labels();
@@ -278,6 +385,7 @@ final class DeckPanel extends Panel {
     @Override
     boolean open(Plan.Item it) {
         view();
+        back = false;
         String uri = it.data.optString("uri");
         int page = it.data.optInt("page", 0);
         if (deck == null || !deck.uri.equals(uri)) {

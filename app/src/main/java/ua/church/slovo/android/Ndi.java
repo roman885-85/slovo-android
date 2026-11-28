@@ -279,6 +279,20 @@ final class Ndi implements Stage.Listener, Stage.FocusListener, Media.Listener, 
 
     private static int width() { return wifi() ? 640 : Prefs.i("ndiW", 1280); }
 
+    /// Рух у залі (відео, YouTube): частота NDI — не нижче 30 к/с. Ролики йдуть 30 чи 60 к/с, а від 25 приймач
+    /// отримує кожен шостий кадр двічі (періодичні «мікрозупинки»); для слайдів лишається вибране в налаштуваннях.
+    /// Викликається при кожній зміні залу; кадри з відеокарти — без перестворення джерела.
+    static void tune() {
+        if (!running || !gpuReady || wifi()) return;
+        Slide s = Stage.shown();
+        boolean motion = s.kind == Slide.YOUTUBE || s.kind == Slide.VIDEO && Media.I.playing();
+        int want = fps();
+        if (motion && want < 30) want = 30;
+        if (want == sendFps) return;
+        sendFps = want;
+        Program.setNdiRate(want);
+    }
+
     private static int fps() { return wifi() ? 15 : Math.max(1, Math.min(60, Prefs.i("ndiFps", 25))); }
 
     /// Кадр UYVY з відеокарти (потік відеокарти). Бібліотека стискає його асинхронно.

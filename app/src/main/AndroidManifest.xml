@@ -9,8 +9,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ua.church.slovo.android"
-    android:versionCode="101"
-    android:versionName="1.0.1">
+    android:versionCode="102"
+    android:versionName="1.0.2">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Оновлення з GitHub: поставити нову версію системним встановлювачем (людина підтверджує). -->

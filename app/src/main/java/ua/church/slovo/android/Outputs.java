@@ -884,7 +884,11 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
     }
 
     @Override
-    public void onStage() { each(true); }
+    public void onStage() {
+        // Кадри анімації презентації приймачам кадрами не шлемо (тридцять запитів на секунду) — лише остаточну картинку.
+        if (Stage.live != null && Stage.live.frame) return;
+        each(true);
+    }
 
     private static final Runnable zoomPush = () -> each(true);
 

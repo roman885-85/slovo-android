@@ -43,6 +43,12 @@ final class WebPages {
             + "cur=document.getElementById('a'),old=document.getElementById('b'),v=document.getElementById('v'),"
             + "y=document.getElementById('y'),snd=document.getElementById('s'),yt=null,ytId='',ytWant=null,last=null,"
             + "sound=/sound=1/.test(location.search),cap=document.getElementById('c'),au=document.getElementById('au'),hint=document.getElementById('h');\n"
+            // Сторінку відкрито за числовою адресою (192.168…): YouTube відмовляє багатьом роликам (помилка 150) вбудованим на
+            // сторінці з IP-адресою, а з іменем хоста — ні. Тоді програвач живе в рамці з адреси «192-168-….nip.io» (та сама
+            // програма, ім'я лише розв'язується в той самий IP), а ми шлемо йому стан повідомленнями.
+            + "var BR=/^\\d+(\\.\\d+){3}$/.test(location.hostname),yf=null,yfOk=false;\n"
+            + "function ytPost(){if(yf&&yfOk)try{yf.contentWindow.postMessage({slovoYt:1,t:ytWant,sound:sound},'*');}catch(e){}}\n"
+            + "addEventListener('message',function(e){if(yf&&e.source===yf.contentWindow&&e.data&&e.data.slovoYtReady){yfOk=true;ytPost();}});\n"
             + "setTimeout(function(){hint.style.opacity=0;},7000);\n"
             // Кадр 16:9 посередині вікна: частки указки й наближення рахуються від нього, а не від вікна.
             + "function fit(){var W=innerWidth,H=innerHeight,w=Math.min(W,H*16/9),h=w*9/16;box.style.width=w+'px';box.style.height=h+'px';"
@@ -53,7 +59,7 @@ final class WebPages {
             + "var p=s.pointer;if(!p){ptr.style.display='none';return;}var d=h*(p.size==1?.028:p.size==3?.068:.044);"
             + "ptr.style.display='block';ptr.style.width=ptr.style.height=d+'px';ptr.style.left=p.x*100+'%';ptr.style.top=p.y*100+'%';"
             + "ptr.style.background=p.color;ptr.style.boxShadow='0 0 0 '+d*.55+'px '+p.color+'55';}\n"
-            + "function unmute(){sound=true;v.muted=false;au.muted=false;snd.style.display='none';hint.style.opacity=0;if(yt&&yt.unMute)yt.unMute();"
+            + "function unmute(){sound=true;v.muted=false;au.muted=false;snd.style.display='none';hint.style.opacity=0;if(yt&&yt.unMute)yt.unMute();ytPost();"
             + "if(last)audio(last);var d=document.documentElement,f=d.requestFullscreen||d.webkitRequestFullscreen;"
             + "if(f&&!document.fullscreenElement&&!document.webkitFullscreenElement){try{var r=f.call(d);if(r&&r.catch)r.catch(function(){});}catch(e){}}}\n"
             + "snd.onclick=unmute;document.body.onclick=unmute;onkeydown=function(e){if(e.keyCode==13||e.keyCode==32)unmute();};\n"
@@ -78,7 +84,12 @@ final class WebPages {
             + "v.style.display='block';if(v.dataset.src!==m.src){v.dataset.src=m.src;v.src=m.src;v.muted=!sound;if(!sound)snd.style.display='block';}"
             + "if(Math.abs(v.currentTime-m.pos)>1.5){try{v.currentTime=m.pos;}catch(e){}}"
             + "if(m.playing){var p=v.play();if(p&&p.catch)p.catch(function(){});}else v.pause();}\n"
-            + "function tube(s){var t=s.yt;if(!t){if(ytId){ytId='';y.style.display='none';if(yt&&yt.stopVideo)yt.stopVideo();}return;}"
+            + "function tube(s){var t=s.yt;if(BR){ytWant=t||null;if(!t){y.style.display='none';ytPost();return;}y.style.display='block';"
+            + "if(!yf){yf=document.createElement('iframe');yf.allow='autoplay; encrypted-media';"
+            + "yf.style.cssText='border:0;width:100%;height:100%;pointer-events:none';"
+            + "yf.src='http://'+location.hostname.replace(/\\./g,'-')+'.nip.io:'+(location.port||80)+'/ytweb';y.appendChild(yf);if(!sound)snd.style.display='block';}"
+            + "ytPost();return;}"
+            + "if(!t){if(ytId){ytId='';y.style.display='none';if(yt&&yt.stopVideo)yt.stopVideo();}return;}"
             + "y.style.display='block';ytWant=t;if(!window.YT){if(!document.getElementById('ytapi')){var g=document.createElement('script');"
             + "g.id='ytapi';g.src='https://www.youtube.com/iframe_api';document.head.appendChild(g);}return;}applyTube();}\n"
             + "function applyTube(){var t=ytWant;if(!t||!window.YT||!YT.Player)return;if(!yt){y.innerHTML='<div id=\"yp\"></div>';"
@@ -138,6 +149,28 @@ final class WebPages {
             + "function loop(s){var x=new XMLHttpRequest();x.open('GET','/state?from=remote&since='+s);x.timeout=30000;"
             + "x.onload=function(){var q='';try{q=JSON.parse(x.responseText).seq;}catch(e){}pic();loop(q);};"
             + "x.onerror=x.ontimeout=function(){setTimeout(function(){loop('')},1500);};x.send();}\ngo('status');loop('');\n"
+            + "</script></body></html>";
+    }
+
+    /// Програвач YouTube для сторінки зали, відкритої за числовою адресою: живе в рамці з адреси «…nip.io» (ім'я хоста,
+    /// а не IP — з IP YouTube відмовляє багатьом роликам помилкою 150), стан і звук приймає повідомленнями від сторінки.
+    static String youtubeFrame() {
+        return "<!doctype html><html><head><meta charset=\"utf-8\"><title>YouTube</title>"
+            + "<style>html,body{margin:0;background:#000;height:100%;overflow:hidden}#yp{position:absolute;left:0;top:0;width:100%;height:100%}</style></head>"
+            + "<body><div id=\"yp\"></div><script>\nvar yt=null,ytId='',want=null,sound=false,ready=false;\n"
+            + "function post(m){try{parent.postMessage(m,'*');}catch(e){}}\n"
+            + "function apply(){var t=want;if(!window.YT||!YT.Player)return;"
+            + "if(!t){if(yt&&ready&&ytId){ytId='';yt.stopVideo();}return;}"
+            + "if(!yt){yt=new YT.Player('yp',{videoId:t.id,width:'100%',height:'100%',playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,"
+            + "mute:sound?0:1,start:Math.floor(t.pos),origin:location.origin},events:{onReady:function(){ytId=t.id;ready=true;apply();},"
+            + "onError:function(e){post({slovoYtErr:e.data});}}});return;}"
+            + "if(!ready||!yt.getCurrentTime)return;if(sound&&yt.isMuted&&yt.isMuted())yt.unMute();"
+            + "if(ytId!==t.id){ytId=t.id;yt.loadVideoById(t.id,t.pos);return;}"
+            + "if(Math.abs(yt.getCurrentTime()-t.pos)>2)yt.seekTo(t.pos,true);if(t.playing)yt.playVideo();else yt.pauseVideo();}\n"
+            + "function onYouTubeIframeAPIReady(){apply();}\n"
+            + "addEventListener('message',function(e){var d=e.data;if(e.source!==parent||!d||!d.slovoYt)return;want=d.t||null;sound=!!d.sound;apply();});\n"
+            + "var g=document.createElement('script');g.src='https://www.youtube.com/iframe_api';document.head.appendChild(g);\n"
+            + "post({slovoYtReady:1});\n"
             + "</script></body></html>";
     }
 

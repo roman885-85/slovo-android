@@ -903,6 +903,15 @@ final class Words {
         a("План зупинено: показ вручну", "Plan stopped: shown manually", "План остановлен: показ вручную", "Plan gestoppt: manuell angezeigt");
         a("Меню", "Menu", "Меню", "Menü");
         a("Сховати меню", "Hide menu", "Скрыть меню", "Menü ausblenden");
+        a("Розкладка екрана", "Screen layout", "Раскладка экрана", "Bildschirmlayout");
+        a("планшет", "tablet", "планшет", "Tablet");
+        a("телефон", "phone", "телефон", "Telefon");
+        a("Телефон", "Phone", "Телефон", "Telefon");
+        a("Планшет", "Tablet", "Планшет", "Tablet");
+        a("Авто (за пристроєм)", "Auto (by device)", "Авто (по устройству)", "Auto (nach Gerät)");
+        a("Автоперехід", "Auto-advance", "Автопереход", "Auto-Weiter");
+        a("Переходи, анімація об'єктів, звук і відео з презентації. Вимкнено — слайди показуються нерухомими сторінками.", "Transitions, object animations, sound and video from the presentation. Off — slides are shown as still pages.", "Переходы, анимация объектов, звук и видео из презентации. Выключено — слайды показываются неподвижными страницами.", "Übergänge, Objektanimationen, Ton und Video aus der Präsentation. Aus — die Folien erscheinen als stehende Seiten.");
+        a("Гортати слайди самі, коли в презентації задано час показу", "Advance slides by themselves when the presentation sets a display time", "Листать слайды сами, когда в презентации задано время показа", "Folien selbst weiterschalten, wenn die Präsentation eine Anzeigezeit vorgibt");
     }
 }
 

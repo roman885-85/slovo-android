@@ -256,10 +256,18 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     // MARK: Розкладка
 
     /// Широка розкладка (планшет, телевізор, телефон лежачи): розділи ліворуч, зал праворуч.
+    ///
+    /// «Налаштування» → «Розкладка екрана»: **Авто** (планшет — коротша сторона від 600 dp, у будь-якому положенні;
+    /// телефон лежачи — як і раніше, коли екран широкий), **Телефон** (завжди одна колонка) чи **Планшет**
+    /// (розділи, список і зал поруч, якщо ширини вистачає).
     private boolean wide() {
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
         float w = m.widthPixels / m.density, h = m.heightPixels / m.density;
-        return w >= 640 && w > h * 1.15f;
+        int mode = Prefs.i("layoutMode", 0);
+        if (mode == 1) return false;
+        if (mode == 2) return w >= 480;
+        boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600 && w >= 600;
+        return tablet || w >= 640 && w > h * 1.15f;
     }
 
     /// Чи зараз широка розкладка — вкладки питають, щоб ставити списки поруч.
@@ -280,6 +288,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         nav = wide ? Ui.col(this) : Ui.row(this);
         nav.setBackgroundColor(0xFF10141B);
         LinearLayout stage = buildStage(wide);
+        stageView = stage;
 
         root.addView(topBar(), Ui.lp(Ui.FILL, Ui.dp(wide ? 52 : 44), 0));
         banner = Ui.label(this, "", 13, Ui.TEXT);
@@ -425,6 +434,11 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         menuBar.setMaxLines(1);
         stage.addView(menuBar, Ui.lp(Ui.FILL, Ui.dp(wide ? 32 : 28), 0, 0, 0, 0, 0));
         toolsBox = Ui.col(this);
+        // На планшеті місця вдосталь — плитки видно одразу (кнопкою «Сховати меню» їх можна прибрати); на телефоні — сховані.
+        if (!toolsInit) {
+            toolsOpen = Prefs.b("toolsOpen", wide);
+            toolsInit = true;
+        }
         textChip = Ui.tool(this, R.drawable.ic_hide, W.t("Без тексту"), () -> Stage.setNoText(!Stage.noText));
         freezeChip = Ui.tool(this, R.drawable.ic_freeze, W.t("Стоп-кадр"), () -> Stage.setFrozen(!Stage.frozen));
         autoChip = Ui.tool(this, R.drawable.ic_timer, W.t("Авто"), this::autoDialog);
@@ -434,8 +448,10 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         TextView lookChip = Ui.tool(this, R.drawable.ic_palette, W.t("Вигляд"), () -> StyleEditor.quick(this, styleKind()));
         TextView fxChip = Ui.tool(this, R.drawable.ic_effects, W.t("Ефекти"), () -> StyleEditor.effects(this));
         View[] all = {textChip, freezeChip, autoChip, addChip, lookChip, fxChip, fold};
-        // На широкому екрані — один ряд, на телефоні — два (чотири й три; сім плиток в один ряд не читаються).
-        int perRow = wide() ? all.length : 4;
+        // Один ряд, якщо стовпчик залу досить широкий (приблизно 60 dp на плитку); інакше — два (чотири й три).
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float stageDp = wide ? (dm.widthPixels / dm.density - 86) / 2.5f : dm.widthPixels / dm.density;
+        int perRow = stageDp >= 420 ? all.length : 4;
         for (int from = 0; from < all.length; from += perRow) {
             int end = Math.min(from + perRow, all.length);
             LinearLayout tools = Ui.row(this);
@@ -450,54 +466,73 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         return stage;
     }
 
+    /// Блок показу (картки, «Показати», «Меню»); на телефоні у «Виводах» і «Налаштуваннях» його немає — лише сама сторінка.
+    private View stageView;
     private TextView menuBar;
     private LinearLayout toolsBox;
     private boolean toolsOpen;
-    private android.animation.ValueAnimator toolsAnim;
+    private boolean toolsInit;
+    private final android.animation.ValueAnimator[] toolsAnim = new android.animation.ValueAnimator[1];
+    private final android.animation.ValueAnimator[] monitorsAnim = new android.animation.ValueAnimator[1];
 
-    private void toggleTools() { setTools(!toolsOpen, true); }
+    private void toggleTools() {
+        setTools(!toolsOpen, true);
+        Prefs.put("toolsOpen", toolsOpen);   // вибір лишається; без нього — на планшеті відкрито, на телефоні сховано
+    }
 
     /// Розсунути чи задвинути плитки «Без тексту», «Стоп-кадр», «Авто», «У План», «Вигляд», «Ефекти», «Екрани».
     private void setTools(boolean open, boolean animate) {
         toolsOpen = open;
         menuBar.setTag(open ? R.drawable.ic_up : R.drawable.ic_down);
         Ui.setText(menuBar, open ? W.t("Сховати меню") : W.t("Меню"));
-        if (toolsAnim != null) toolsAnim.cancel();
-        android.view.ViewGroup.LayoutParams lp = toolsBox.getLayoutParams();
-        View parent = (View) toolsBox.getParent();
+        slide(toolsBox, open, animate, toolsAnim);
+    }
+
+    /// Плавно розсунути (`open`) чи задвинути блок: висота й прозорість змінюються за 220 мс; без анімації — одразу.
+    /// Блок із вагою (розкладка планшета: картки ділять висоту) не анімується — там висоту веде сама розкладка.
+    private void slide(View box, boolean open, boolean animate, android.animation.ValueAnimator[] holder) {
+        if (holder[0] != null) holder[0].cancel();
+        android.view.ViewGroup.LayoutParams lp = box.getLayoutParams();
+        View parent = (View) box.getParent();
         int width = parent == null ? 0 : parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
-        if (!animate || width <= 0 || lp == null) {
-            toolsBox.setVisibility(open ? View.VISIBLE : View.GONE);
-            toolsBox.setAlpha(1f);
-            if (lp != null) lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+        boolean weighted = lp instanceof LinearLayout.LayoutParams && ((LinearLayout.LayoutParams) lp).weight > 0;
+        if (!animate || width <= 0 || lp == null || weighted) {
+            box.setVisibility(open ? View.VISIBLE : View.GONE);
+            box.setAlpha(1f);
+            if (lp != null && !weighted) lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
             return;
         }
-        toolsBox.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int full = toolsBox.getMeasuredHeight();
-        int from = open ? 0 : toolsBox.getHeight();
+        box.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int full = box.getMeasuredHeight();
+        int from = open ? 0 : box.getHeight();
         if (open) {
             lp.height = 0;
-            toolsBox.setVisibility(View.VISIBLE);
+            box.setVisibility(View.VISIBLE);
         }
-        toolsAnim = android.animation.ValueAnimator.ofInt(from, open ? full : 0);
-        toolsAnim.setDuration(220);
-        toolsAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
-        toolsAnim.addUpdateListener(a -> {
-            lp.height = (int) a.getAnimatedValue();
-            toolsBox.setAlpha(full == 0 ? 1f : Math.max(0f, Math.min(1f, (float) lp.height / full)));
-            toolsBox.setLayoutParams(lp);
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofInt(from, open ? full : 0);
+        holder[0] = a;
+        a.setDuration(220);
+        a.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        a.addUpdateListener(v -> {
+            lp.height = (int) v.getAnimatedValue();
+            box.setAlpha(full == 0 ? 1f : Math.max(0f, Math.min(1f, (float) lp.height / full)));
+            box.setLayoutParams(lp);
         });
-        toolsAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+        boolean[] cancelled = {false};
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) { cancelled[0] = true; }
+
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
-                if (toolsOpen != open) return;
+                if (cancelled[0]) return;
                 lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-                toolsBox.setAlpha(1f);
-                toolsBox.setVisibility(open ? View.VISIBLE : View.GONE);
-                toolsBox.setLayoutParams(lp);
+                box.setAlpha(1f);
+                box.setVisibility(open ? View.VISIBLE : View.GONE);
+                box.setLayoutParams(lp);
             }
         });
-        toolsAnim.start();
+        a.start();
     }
 
     /// Якого роду слайди показує відкритий розділ — «Вигляд» відкривається одразу на ньому.
@@ -513,35 +548,56 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     private View strip, stripSpacer;
     private TextView fold;
     /// Картки розгорнуто вручну на вкладці, де вони звичайно згорнуті (налаштування й виводи на телефоні).
-    private boolean openedHere;
+    /// Вибір запам'ятовується (раніше скидався при кожній зміні вкладки, і картки в «Виводах» і «Налаштуваннях»
+    /// щоразу зникали знову).
+    private boolean openedHere() { return Prefs.b("monitorsHere", false); }
 
     /// Чи згорнуті картки зараз: за вибором людини, а на телефоні у «Виводах» і «Налаштуваннях» — завжди
     /// (там потрібне місце для довгих списків), поки їх не розгорнути кнопкою «Екрани».
     private boolean folded() {
         if (!Prefs.b("monitors", true)) return true;
-        return !wide() && (active == outputs || active == settings) && !openedHere;
+        return !wide() && (active == outputs || active == settings) && !openedHere();
     }
 
-    private void applyFold() {
+    private void applyFold() { applyFold(false); }
+
+    /// `animate` — після дотику до «Екрани»: картки плавно згортаються до смужки й розгортаються назад.
+    private void applyFold(boolean animate) {
         if (monitorsBox == null || strip == null) return;
         boolean f = folded();
-        monitorsBox.setVisibility(f ? View.GONE : View.VISIBLE);
-        strip.setVisibility(f ? View.VISIBLE : View.GONE);
-        stripSpacer.setVisibility(f ? View.VISIBLE : View.GONE);
         fold.setTag(f ? R.drawable.ic_down : R.drawable.ic_up);
         Ui.toolState(fold, W.t("Екрани"), f, Ui.ACCENT);
+        stripSpacer.setVisibility(f ? View.VISIBLE : View.GONE);
+        strip.animate().cancel();
+        if (animate) {
+            if (f) {
+                // Картки задвигаються, а смужка «Зал · Далі» з'являється на їхньому місці.
+                strip.setAlpha(0f);
+                strip.setVisibility(View.VISIBLE);
+                strip.animate().alpha(1f).setDuration(220).start();
+            } else {
+                strip.animate().alpha(0f).setDuration(120).withEndAction(() -> {
+                    strip.setVisibility(View.GONE);
+                    strip.setAlpha(1f);
+                }).start();
+            }
+            slide(monitorsBox, !f, true, monitorsAnim);
+            return;
+        }
+        strip.setAlpha(1f);
+        strip.setVisibility(f ? View.VISIBLE : View.GONE);
+        slide(monitorsBox, !f, false, monitorsAnim);
     }
 
     /// Згорнути чи розгорнути картки «Далі» й «Зал» — коли на малому екрані потрібне місце для списку.
     private void toggleMonitors() {
         boolean f = folded();
         if (!wide() && (active == outputs || active == settings) && Prefs.b("monitors", true)) {
-            openedHere = f;   // тут картки згорнуті самі — розгортаємо лише для цієї вкладки
+            Prefs.put("monitorsHere", f);   // тут картки згорнуті самі — розгортаємо; вибір лишається, поки його не змінять
         } else {
             Prefs.put("monitors", f);
-            openedHere = false;
         }
-        applyFold();
+        applyFold(true);
         if (!folded()) previewView.post(() -> previewView.set(preview));
     }
 
@@ -675,7 +731,8 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         v.setAlpha(0f);
         v.animate().alpha(1f).setDuration(140).start();
         p.shown();
-        openedHere = false;
+        // «Виводи» й «Налаштування» на телефоні — на весь екран: решта (картки, кнопки показу, меню) там не потрібна.
+        if (stageView != null) stageView.setVisibility(!wide() && (p == outputs || p == settings) ? View.GONE : View.VISIBLE);
         applyFold();
         refreshButtons();
     }
@@ -773,6 +830,11 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     void stepLive(int delta) {
         Panel p = liveSource != null ? liveSource : source != null ? source : active;
         if (p == null) return;
+        // Спершу крок усередині слайда (анімація презентації): клацання з'їдає його, а не веде на інший слайд.
+        if (p == liveSource && p.stepInside(delta)) {
+            restartAuto();
+            return;
+        }
         if (p.step(delta)) {
             source = p;
             preview = p.current();
@@ -790,7 +852,12 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     }
 
     @Override
-    public void onStage() { refreshButtons(); }
+    public void onStage() {
+        // Кадр анімації презентації (тридцять на секунду): кнопки й частота NDI від нього не міняються.
+        if (Stage.live != null && Stage.live.frame) return;
+        refreshButtons();
+        Ndi.tune();
+    }
 
     @Override
     public void onMedia() { refreshButtons(); }
@@ -944,6 +1011,10 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     private void autoStep() {
         if (!auto || liveSource == null) return;
         Panel p = liveSource;
+        if (p.stepInside(1)) {
+            restartAuto();
+            return;
+        }
         boolean moved = p.step(1);
         if (!moved) {
             if (planRunning) {

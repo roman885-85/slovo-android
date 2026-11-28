@@ -1,5 +1,39 @@
 # Зміни · Changelog
 
+## 1.0.2 — ефекти, таблиці й діаграми в презентаціях · effects, tables and charts in presentations
+
+**Українська**
+
+- Презентації PowerPoint показуються з ефектами — як у «Слові» для Mac і Windows 1.4.6:
+  - **переходи між слайдами** (плавна поява, виїзд, накриття, наближення, обертання, шторки, жалюзі, фігури, розчинення…);
+  - **анімація об'єктів за кроками** — від дотику, клавіш гучності, клікера й пульта; під час анімації дотик доводить її до кінця;
+  - **morph** — об'єкти перетікають між слайдами;
+  - **вставлені звук і відео** грають самі, звук «на кілька слайдів» звучить далі;
+  - перемикачі **«Ефекти»** й **«Автоперехід»** у панелі презентацій (вимкнено — нерухомі сторінки, як раніше).
+- **Таблиці** (заливки, межі, об'єднані клітинки, стилі PowerPoint), **діаграми** з даних у файлі (стовпці, смуги, лінії,
+  області, кругова, кільцева, точкова — з легендою, осями й підписами) і **SmartArt** тепер видно на слайді.
+- **Планшет:** розкладка вибирається сама за пристроєм (перемикач «Розкладка екрана» в налаштуваннях), меню на планшеті
+  відкрите за умовчанням.
+- Екрани згортаються плавно; вибір карток у «Виводах» запам'ятовується; на телефоні «Виводи» й «Налаштування» — без блоку
+  показу. NDI й кодер трансляції — рівна сітка кадрів, 30 к/с під час руху в залі.
+- Сторінка зали, відкрита за числовою адресою: ролики YouTube грають у рамці з іменем хоста — без помилки 150.
+
+Відомі обмеження: справжнього 3D немає (показується запасна картинка), зміни кольору в анімації й кліків по фігурах немає;
+висота рядка таблиці — з файла; 3D-діаграми пласкі. Перевірено на емуляторі Android; на телефоні — ні.
+
+**English**
+
+- PowerPoint presentations now play with their effects, as in Slovo 1.4.6 for macOS and Windows: slide transitions,
+  step-by-step object animations (tap, volume keys, clicker, remote), Morph, embedded audio and video; “Effects” and
+  “Auto-advance” switches in the presentation panel.
+- Tables (fills, borders, merged cells, PowerPoint styles), charts from the data saved in the file (columns, bars, lines,
+  areas, pie, doughnut, scatter) and SmartArt are now drawn on the slide.
+- Tablet layout is chosen automatically (“Screen layout” switch in Settings); screens collapse smoothly; output cards remember
+  the selection; NDI and the stream encoder keep an even 30 fps frame grid while the hall moves; the hall page opened by a
+  numeric address plays YouTube without error 150.
+- Known limits: no real 3D (the fallback picture is shown), no colour animations or click triggers; table row heights come
+  from the file; 3D charts are flat. Tested on the Android emulator, not on a phone yet.
+
 ## 1.0.1 — правки після першого випуску · fixes after the first release
 
 **Українська**

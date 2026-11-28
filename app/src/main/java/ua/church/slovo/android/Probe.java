@@ -18,7 +18,9 @@ import org.json.JSONObject;
 /// Команди через «;;»: go:<адреса>, text:<заголовок>|<текст>, song:<запит>,
 /// link:<посилання>, image:<файл>, media:<файл>, deck:<файл>, tab:<ключ>, show, next, prev, black, notext, freeze,
 /// auto:<секунд>, effect:<номер>, scale:<відсотки, 0 — авто>, lang:<код>, plan:add, plan:start, plan:stop,
-/// state. Стан пишеться в журнал Android з міткою SlovoProbe.
+/// deckpage:<номер сторінки з 1> (вибрати й показати в залі), fxcheck:<файл .pptx> (самоперевірка ефектів презентації), gfxcheck:<файл .pptx> (таблиці, діаграми, SmartArt),
+/// fxwatch:<мс>[,<ім'я>] (порахувати кадри, що прийшли в зал за цей час, і зберегти їх мініатюрами fx-<ім'я>-N.jpg в теці
+/// файлів програми; наступні кроки йдуть, не чекаючи), state. Стан пишеться в журнал Android з міткою SlovoProbe.
 ///
 /// Діє лише на пристрої з увімкненим налагодженням USB — на звичайному
 /// телефоні інша програма цими командами показом не покерує.
@@ -117,6 +119,27 @@ final class Probe {
                     a.openTab(a.deck);
                     a.deck.probe(arg);
                     wait = 2500;
+                    break;
+                case "deckpage":
+                    // deckpage:3 — відкрити сторінку 3 відкритої презентації й показати її в залі (як «Показати»).
+                    a.openTab(a.deck);
+                    a.deck.probePage(Integer.parseInt(arg) - 1);
+                    wait = 1200;
+                    break;
+                case "fxcheck":
+                    // fxcheck:/шлях/fx-effects.pptx — розбір, стан, малювання, переходи, маски й morph на цьому пристрої.
+                    PptxCheck.run(arg);
+                    wait = 500;
+                    break;
+                case "gfxcheck":
+                    // gfxcheck:/шлях/graphics.pptx — таблиці, діаграми й SmartArt: числа, пікселі й картинки слайдів (PptxCheck.graphics).
+                    PptxCheck.graphics(arg);
+                    wait = 500;
+                    break;
+                case "fxwatch":
+                    // fxwatch:1500 — скільки різних кадрів прийшло в зал за 1,5 с (кадри анімації, переходу, ролика).
+                    wait = 60;   // не чекаємо: наступні кроки (next, deckpage) ідуть, поки рахуються кадри
+                    watchFrames(a, Integer.parseInt(arg.split(",")[0]), arg.contains(",") ? arg.substring(arg.indexOf(',') + 1) : "");
                     break;
                 case "ytload": {
                     // ytload:<адреса сторінки>[|<базова адреса>] — для дослідів із YouTube: свою сторінку в шар YouTube
@@ -502,6 +525,56 @@ final class Probe {
         a.main.postDelayed(() -> runFrom(a, steps, at + 1), wait);
     }
 
+    /// Кадри в залі за `ms` мілісекунд: скільки різних слайдів-кадрів змінилось, скільки з них анімаційні (`frame`) і яким був
+    /// зелений канал посередині кадру (за ним видно, що відео в слайді справді йде).
+    private static void watchFrames(MainActivity a, int ms, String save) {
+        final java.io.File folder = a.getExternalFilesDir(null);
+        final long until = android.os.SystemClock.uptimeMillis() + ms;
+        final int[] counts = new int[3];   // змін слайда, з них кадрів анімації, різних за відбитком
+        final java.util.HashSet<Long> seen = new java.util.HashSet<>();
+        final int[] green = {255, 0};
+        final Slide[] last = {Stage.live};
+        final long[] firstAt = {0};
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                Slide now = Stage.live;
+                if (now != last[0]) {
+                    last[0] = now;
+                    counts[0]++;
+                    if (now != null && now.frame) counts[1]++;
+                    if (now != null && now.bitmap != null && !now.bitmap.isRecycled()) {
+                        android.graphics.Bitmap b = now.bitmap;
+                        long hash = 17;
+                        for (int i = 1; i < 8; i++) {
+                            for (int j = 1; j < 6; j++) hash = hash * 31 + b.getPixel(b.getWidth() * i / 8, b.getHeight() * j / 6);
+                        }
+                        if (seen.add(hash)) {
+                            counts[2]++;
+                            if (!save.isEmpty() && folder != null && counts[2] <= 60) {
+                                try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(folder, "fx-" + save + "-" + (counts[2] < 10 ? "0" : "") + counts[2] + ".jpg"))) {
+                                    android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(b, 320, Math.max(1, 320 * b.getHeight() / b.getWidth()), true);
+                                    small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out);
+                                    small.recycle();
+                                } catch (Throwable ignored) { }
+                            }
+                        }
+                        int g = android.graphics.Color.green(b.getPixel(b.getWidth() / 2, b.getHeight() / 2));
+                        green[0] = Math.min(green[0], g);
+                        green[1] = Math.max(green[1], g);
+                    }
+                }
+                if (android.os.SystemClock.uptimeMillis() < until) {
+                    a.main.postDelayed(this, 8);
+                    return;
+                }
+                Log.i("SlovoProbe", "{\"fxwatch\":{\"ms\":" + ms + ",\"changes\":" + counts[0] + ",\"animFrames\":" + counts[1] + ",\"distinct\":" + counts[2]
+                    + ",\"centerGreenMin\":" + (green[0] == 255 && green[1] == 0 ? -1 : green[0]) + ",\"centerGreenMax\":" + green[1] + "}}");
+            }
+        };
+        a.main.post(tick);
+    }
+
     static JSONObject state(MainActivity a) throws Exception {
         JSONObject o = new JSONObject();
         Slide s = Stage.shown();
@@ -530,6 +603,11 @@ final class Probe {
                 .put("found", Updates.found == null ? "" : Updates.found.version));
         o.put("sound", new JSONObject().put("tap", SoundTap.running()).put("chunks", SoundTap.chunks).put("peak", SoundTap.peak).put("problem", SoundTap.problem)
             .put("ndiAudio", Ndi.audioFrames).put("ndiFast", Ndi.fast()));
+        PresentationPlayer fx = a.deck.player;
+        o.put("fx", new JSONObject().put("effects", PresentationPlayer.effects()).put("auto", PresentationPlayer.autoAdvance()).put("holding", fx.holding())
+            .put("page", fx.hasDeck() ? fx.index() + 1 : 0).put("steps", fx.completed()).put("busy", fx.busy()).put("frames", fx.framesDelivered)
+            .put("transitions", fx.transitionsRun).put("stepsRun", fx.stepsRun).put("last", fx.lastKind).put("playing", fx.playingMediaCount())
+            .put("videoFrames", fx.videoFrames()).put("mediaProblem", fx.mediaProblem()).put("media", fx.mediaDiag()).put("side", fx.side));
         o.put("web", Server.address());
         o.put("ndi", new JSONObject().put("available", Ndi.available()).put("on", Ndi.on()).put("connections", Ndi.connections)
             .put("frames", Ndi.frames).put("problem", Ndi.problem).put("version", Ndi.version()).put("mainKeyed", Ndi.mainKeyed)

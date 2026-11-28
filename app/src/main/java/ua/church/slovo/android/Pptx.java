@@ -6,7 +6,9 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.Region;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -55,17 +57,25 @@ import javax.xml.parsers.DocumentBuilderFactory;
 /// з їхнім місцем, кеглем і кольором — з успадкуванням від розмітки, зразка
 /// й теми, як це робить сам PowerPoint.
 ///
-/// Чого немає — сказано чесно, як і в «Слові»: таблиць, діаграм, SmartArt,
-/// анімації всередині слайда, текстур і об'єму. Для слайдів проповіді з
-/// текстом і картинками цього не потрібно.
+/// Переходи між слайдами, анімацію об'єктів, вставлені звук і відео читає
+/// `PptxFx`, а веде показ у залі `PresentationPlayer`; тут — розбір слайда й
+/// малювання (з урахуванням стану анімації: `render`).
+///
+/// Таблиці, діаграми й SmartArt (`p:graphicFrame`) розкладає на звичайні фігури `PptxGraphics` (діаграми —
+/// `PptxCharts`), як і в «Слові» для Mac і Windows.
+///
+/// Чого немає — сказано чесно, як і в «Слові»: текстур і справжнього об'єму (3D-модель малюється запасним
+/// знімком із mc:Fallback), зміни кольору в анімації й інтерактивних послідовностей.
 ///
 /// Одиниця довжини в OOXML — EMU: 914 400 на дюйм, 12 700 на пункт.
 final class Pptx extends Deck {
 
-    private static final int FILL_NONE = 0, FILL_SOLID = 1, FILL_PICTURE = 2, FILL_GRADIENT = 3;
-    private static final int RECT = 0, ROUND = 1, ELLIPSE = 2, LINE = 3;
+    static final int FILL_NONE = 0, FILL_SOLID = 1, FILL_PICTURE = 2, FILL_GRADIENT = 3;
+    static final int RECT = 0, ROUND = 1, ELLIPSE = 2, LINE = 3;
+    /// Свій многокутник із `Shape.points`: стрілки SmartArt, частки круга діаграми, ламані рядів і ліній.
+    static final int POLYGON = 4;
 
-    private static final class Fill {
+    static final class Fill {
         int kind = FILL_NONE;
         int color;
         String part;
@@ -76,12 +86,12 @@ final class Pptx extends Deck {
         boolean radial;
     }
 
-    private static final class Shadow {
+    static final class Shadow {
         float dx, dy, blur;   // у частках висоти полотна
         int color;
     }
 
-    private static final class Run {
+    static final class Run {
         String text = "";
         float size = 18;
         boolean bold, italic, underline;
@@ -89,7 +99,7 @@ final class Pptx extends Deck {
         String font;
     }
 
-    private static final class Para {
+    static final class Para {
         final List<Run> runs = new ArrayList<>();
         String align = "left";
         String bullet;
@@ -98,7 +108,7 @@ final class Pptx extends Deck {
         float lineSpacing = 1f;
     }
 
-    private static final class Shape {
+    static final class Shape {
         RectF frame;   // частки полотна
         Fill fill = new Fill();
         Integer strokeColor;
@@ -114,15 +124,83 @@ final class Pptx extends Deck {
         /// Вставлений ролик: без кадра-афіші малюємо темну плашку зі знаком «грати», як PowerPoint.
         boolean video;
         Shadow shadow, textShadow;
+        /// Номер фігури (`cNvPr id`) — на нього посилається анімація; ім'я — для morph (`!!…`).
+        int id;
+        String name = "";
+        /// Номери груп, у яких фігура стоїть (від зовнішньої до внутрішньої): ефект на групу діє й на неї.
+        List<Integer> ancestry = Collections.emptyList();
+        /// Прикраса зі зразка чи розмітки: її номери з номерами слайда не пов'язані.
+        boolean decoration;
+        /// Вставлений звук чи ролик.
+        Embed media;
+        /// Поля тексту в частках ширини (ліве, праве) і висоти (верхнє, нижнє) полотна: {ліве, верхнє, праве, нижнє}.
+        /// `null` — звичайні поля напису. Клітинки таблиць і блоки SmartArt мають свої.
+        float[] insets;
+        /// Вершини `POLYGON` у частках рамки (0…1): x0, y0, x1, y1, …
+        float[] points;
+        /// Замкнена ламана: частка круга — так, лінія ряду діаграми — ні (вона лише обводиться).
+        boolean closed = true;
+        /// Готовий напис для розміру кадру: у анімації слайд малюється тридцять разів на секунду.
+        StaticLayout laid;
+        int laidW, laidH, laidBox;
+
+        /// Копія для кадру morph: рамка, поворот й обрізка в неї змінюються, тож готовий напис не спільний.
+        Shape copy() {
+            Shape c = new Shape();
+            c.frame = new RectF(frame);
+            c.fill = fill;
+            c.strokeColor = strokeColor;
+            c.strokeWidth = strokeWidth;
+            c.outline = outline;
+            c.paragraphs = paragraphs;
+            c.rotation = rotation;
+            c.flipH = flipH;
+            c.flipV = flipV;
+            c.cropL = cropL;
+            c.cropT = cropT;
+            c.cropR = cropR;
+            c.cropB = cropB;
+            c.anchor = anchor;
+            c.fontScale = fontScale;
+            c.shrinks = shrinks;
+            c.video = video;
+            c.shadow = shadow;
+            c.textShadow = textShadow;
+            c.id = id;
+            c.name = name;
+            c.ancestry = ancestry;
+            c.decoration = decoration;
+            c.media = media;
+            c.insets = insets;
+            c.points = points;
+            c.closed = closed;
+            return c;
+        }
     }
 
-    private static final class SlideData {
+    /// Вставлений звук чи ролик: де лежать дані й як грати.
+    static final class Embed {
+        boolean video;
+        /// Ім'я частини архіву з даними (`ppt/media/media1.mp4`); `null` — зовнішнє посилання.
+        String part;
+        /// Зовнішній файл чи адреса (`TargetMode="External"`), якщо даних у файлі немає.
+        String link;
+        /// Обрізка в секундах (`p14:trim`); кінець менший за нуль — до кінця доріжки.
+        double trimStart, trimEnd = -1;
+        double fadeIn, fadeOut;
+    }
+
+    static final class SlideData {
         Fill background = new Fill();
         final List<Shape> shapes = new ArrayList<>();
+        /// Як слайд змінює попередній (`<p:transition>`) і що відбувається всередині (`<p:timing>`).
+        PptxFx.Transition transition = new PptxFx.Transition();
+        PptxFx.Timeline timeline = new PptxFx.Timeline();
+        Map<Integer, double[]> frames;
     }
 
     /// Частина архіву з розібраним XML і її зв'язками.
-    private static final class Part {
+    static final class Part {
         Element root;
         Map<String, String> relations;
         String name;
@@ -132,9 +210,9 @@ final class Pptx extends Deck {
     private final Map<String, ZipEntry> entries = new HashMap<>();
     private final List<String> slideParts = new ArrayList<>();
     private final Map<Integer, SlideData> slides = new HashMap<>();
-    private double canvasW = 9_144_000, canvasH = 6_858_000;
-    private final Map<String, Integer> theme = new HashMap<>();
-    private String majorFont, minorFont;
+    double canvasW = 9_144_000, canvasH = 6_858_000;
+    final Map<String, Integer> theme = new HashMap<>();
+    String majorFont, minorFont;
     private Element defaultTextStyle;
     private final List<Element> themeBackgrounds = new ArrayList<>();
     private Map<String, String> themeRelations = new HashMap<>();
@@ -186,84 +264,225 @@ final class Pptx extends Deck {
 
     // MARK: Малювання
 
-    @Override
-    synchronized Bitmap page(int index, int maxSide) {
+    /// Одна фігура з її станом анімації — що і як малювати (`null` — без змін).
+    static final class Layer {
+        final Shape shape;
+        final PptxFx.ShapeState state;
+
+        Layer(Shape shape, PptxFx.ShapeState state) {
+            this.shape = shape;
+            this.state = state;
+        }
+    }
+
+    /// Слайд за номером (розібраний один раз).
+    synchronized SlideData slideData(int index) {
         if (index < 0 || index >= slideParts.size()) return null;
         SlideData slide = slides.get(index);
         if (slide == null) {
             slide = readSlide(slideParts.get(index));
             slides.put(index, slide);
         }
+        return slide;
+    }
+
+    /// Розмір кадру: довша сторона — `maxSide` точок.
+    int[] size(int maxSide) {
         float k = (float) (maxSide / Math.max(canvasW, canvasH));
-        int w = Math.max(2, Math.round((float) canvasW * k)), h = Math.max(2, Math.round((float) canvasH * k));
-        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bitmap);
-        c.drawColor(Color.WHITE);
-        fill(c, slide.background, new RectF(0, 0, w, h), RECT, h, null);
+        return new int[] {Math.max(2, Math.round((float) canvasW * k)), Math.max(2, Math.round((float) canvasH * k))};
+    }
+
+    @Override
+    synchronized Bitmap page(int index, int maxSide) { return render(index, maxSide, null, null, null); }
+
+    /// Слайд у картинку. `state` — стан анімації (`PptxFx.state`); без нього слайд малюється весь, як у мініатюрі.
+    /// `overlays` — кадри роликів за номером фігури: вони лягають замість афіші. `into` — готова картинка того
+    /// ж розміру, щоб не виділяти пам'ять на кожен кадр.
+    synchronized Bitmap render(int index, int maxSide, PptxFx.Playback state, Map<Integer, Bitmap> overlays, Bitmap into) {
+        SlideData slide = slideData(index);
+        if (slide == null) return null;
+        int[] size = size(maxSide);
+        int w = size[0], h = size[1];
+        Bitmap bitmap = into != null && into.getWidth() == w && into.getHeight() == h && into.isMutable() ? into : Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        compose(new Canvas(bitmap), w, h, Collections.singletonList(slide.background), new float[] {1f}, layers(slide, state), overlays);
+        return bitmap;
+    }
+
+    /// Шари слайда для малювання: у кожного — його стан. Прикраси зразка й розмітки анімація не чіпає.
+    static List<Layer> layers(SlideData slide, PptxFx.Playback state) {
+        List<Layer> layers = new ArrayList<>();
+        java.util.Set<Integer> hidden = slide.timeline.hiddenMedia();
         for (Shape shape : slide.shapes) {
+            PptxFx.ShapeState own = null;
+            if (state != null && !shape.decoration) {
+                own = PptxFx.combined(state, shape.id, shape.ancestry);
+                // Значок звуку, схований під час показу (`display="0"`), малюється лише в мініатюрі.
+                if (hidden.contains(shape.id)) own.visible = false;
+            }
+            layers.add(new Layer(shape, own));
+        }
+        return layers;
+    }
+
+    /// Складає кадр: фони (кілька — при перетіканні), потім шари по черзі.
+    void compose(Canvas c, int w, int h, List<Fill> backgrounds, float[] alphas, List<Layer> layers, Map<Integer, Bitmap> overlays) {
+        c.drawColor(Color.WHITE);
+        drawAlpha = 1f;
+        RectF whole = new RectF(0, 0, w, h);
+        for (int i = 0; i < backgrounds.size(); i++) {
+            float alpha = alphas[i];
+            if (alpha >= 0.999f) {
+                fill(c, backgrounds.get(i), whole, RECT, h, null);
+            } else if (alpha > 0.001f) {
+                int mark = c.saveLayerAlpha(whole, Math.round(255 * alpha));
+                fill(c, backgrounds.get(i), whole, RECT, h, null);
+                c.restoreToCount(mark);
+            }
+        }
+        for (Layer layer : layers) {
             // Одна фігура, що не намалювалась, не губить решту слайда.
             int mark = c.save();
             try {
-                draw(c, shape, w, h);
+                drawLayer(c, layer, w, h, overlays);
             } catch (Throwable ignored) {
             } finally {
                 c.restoreToCount(mark);
             }
         }
-        return bitmap;
     }
 
-    private void draw(Canvas c, Shape s, int w, int h) {
+    @SuppressWarnings("deprecation")
+    private void drawLayer(Canvas c, Layer layer, int w, int h, Map<Integer, Bitmap> overlays) {
+        Shape shape = layer.shape;
+        PptxFx.ShapeState state = layer.state;
+        Bitmap overlay = overlays == null || !shape.video ? null : overlays.get(shape.id);
+        if (state == null || state.isIdentity()) {
+            draw(c, shape, w, h, overlay, null);
+            return;
+        }
+        if (!state.visible || state.opacity <= 0.001 || state.scaleX <= 0.0001 || state.scaleY <= 0.0001) return;
+        RectF rect = new RectF(shape.frame.left * w, shape.frame.top * h, shape.frame.right * w, shape.frame.bottom * h);
+
+        // Рух, масштаб і поворот анімації — навколо центру фігури.
+        if (state.dx != 0 || state.dy != 0 || state.scaleX != 1 || state.scaleY != 1 || state.rotation != 0) {
+            c.translate((float) (state.dx * w), (float) (state.dy * h));
+            if (state.rotation != 0) c.rotate((float) state.rotation, rect.centerX(), rect.centerY());
+            if (state.scaleX != 1 || state.scaleY != 1) c.scale((float) state.scaleX, (float) state.scaleY, rect.centerX(), rect.centerY());
+        }
+        if (state.reveal != null) {
+            RectF inner = new RectF(rect);
+            inner.inset(-1, -1);
+            Path region = PptxMasks.region(state.reveal, (float) state.revealProgress, inner);
+            if (state.revealLeaving) c.clipPath(region, Region.Op.DIFFERENCE);
+            else c.clipPath(region);
+        }
+        // Прозорість фігури. Окремий прозорий шар (щоб заливка й текст бліднули як одне ціле) коштує дорого — лише коли
+        // він потрібен: у фігури є і тіло (заливка чи обведення), і текст, бо інакше нема чому просвічувати крізь текст.
+        // Шар обмежено рамкою фігури з полем 10 % + 8 точок. В усіх інших випадках прозорість множиться на малюванні.
+        boolean fading = state.opacity < 0.999;
+        boolean body = shape.fill.kind != FILL_NONE || (shape.strokeColor != null && shape.strokeWidth > 0);
+        boolean grouped = fading && body && !shape.paragraphs.isEmpty();
+        if (grouped) {
+            RectF bounds = new RectF(rect);
+            bounds.inset(-(rect.width() * 0.10f + 8f), -(rect.height() * 0.10f + 8f));
+            c.saveLayerAlpha(bounds, Math.round(255 * (float) state.opacity));
+        }
+        drawAlpha = fading && !grouped ? (float) state.opacity : 1f;
+        try {
+            draw(c, shape, w, h, overlay, state.paragraphs.isEmpty() ? null : state.paragraphs);
+        } finally {
+            drawAlpha = 1f;
+        }
+    }
+
+    /// Прозорість, на яку множиться все, що малює поточна фігура (1 — без змін). Малювання йде під замком `render`/`compose`,
+    /// тож поле спільне безпечно.
+    private float drawAlpha = 1f;
+
+    private int fade(int color) {
+        if (drawAlpha >= 0.999f) return color;
+        return Color.argb(Math.round(Color.alpha(color) * drawAlpha), Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private void draw(Canvas c, Shape s, int w, int h, Bitmap overlay, Map<Integer, PptxFx.ParaState> paragraphStates) {
         RectF r = new RectF(s.frame.left * w, s.frame.top * h, s.frame.right * w, s.frame.bottom * h);
         c.save();
         if (s.rotation != 0) c.rotate(s.rotation, r.centerX(), r.centerY());
         if (s.flipH || s.flipV) c.scale(s.flipH ? -1 : 1, s.flipV ? -1 : 1, r.centerX(), r.centerY());
-        if (s.fill.kind == FILL_PICTURE) {
+        if (overlay != null) {
+            // Кадр ролика замість афіші — розтягнутий на рамку фігури.
+            Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            p.setAlpha(Math.round(255 * drawAlpha));
+            c.drawBitmap(overlay, null, r, p);
+        } else if (s.fill.kind == FILL_PICTURE) {
             Bitmap picture = picture(s.fill.part);
             if (picture != null) {
                 Rect src = new Rect(Math.round(picture.getWidth() * s.cropL), Math.round(picture.getHeight() * s.cropT),
                     Math.round(picture.getWidth() * (1 - s.cropR)), Math.round(picture.getHeight() * (1 - s.cropB)));
                 Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                p.setAlpha(Math.round(255 * drawAlpha));
                 if (s.shadow != null) {
                     Paint under = new Paint(Paint.ANTI_ALIAS_FLAG);
-                    under.setColor(s.shadow.color);
-                    under.setShadowLayer(Math.max(1f, s.shadow.blur * h), s.shadow.dx * h, s.shadow.dy * h, s.shadow.color);
+                    under.setColor(fade(s.shadow.color));
+                    under.setShadowLayer(Math.max(1f, s.shadow.blur * h), s.shadow.dx * h, s.shadow.dy * h, fade(s.shadow.color));
                     c.drawRect(r, under);
                 }
                 if (src.width() > 0 && src.height() > 0) c.drawBitmap(picture, src, r, p);
             }
         } else {
-            fill(c, s.fill, r, s.outline, h, s.shadow);
+            fill(c, s.fill, r, s.outline, h, s.shadow, s);
         }
-        if (s.video && (s.fill.kind != FILL_PICTURE || picture(s.fill.part) == null)) videoPlate(c, r);
+        if (s.video && overlay == null && (s.fill.kind != FILL_PICTURE || picture(s.fill.part) == null)) videoPlate(c, r);
         if (s.strokeColor != null && s.strokeWidth > 0) {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(1f, s.strokeWidth * h));
-            p.setColor(s.strokeColor);
-            outline(c, r, s.outline, p);
+            p.setColor(fade(s.strokeColor));
+            if (s.outline == POLYGON) {
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStrokeCap(Paint.Cap.ROUND);
+            }
+            outline(c, r, s.outline, s, p);
         }
         if (s.flipH || s.flipV) c.scale(s.flipH ? -1 : 1, s.flipV ? -1 : 1, r.centerX(), r.centerY());   // текст не віддзеркалюється
-        text(c, s, r, w, h);
+        text(c, s, r, w, h, paragraphStates);
         c.restore();
     }
 
     /// Ролик без афіші: темна плашка й знак «грати» посередині.
-    private static void videoPlate(Canvas c, RectF r) {
+    private void videoPlate(Canvas c, RectF r) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xFF1B1B1B);
+        p.setColor(fade(0xFF1B1B1B));
         c.drawRect(r, p);
         float size = Math.min(r.width(), r.height()) * 0.28f, cx = r.centerX(), cy = r.centerY();
-        android.graphics.Path triangle = new android.graphics.Path();
+        Path triangle = new Path();
         triangle.moveTo(cx - size * 0.35f, cy - size * 0.5f);
         triangle.lineTo(cx - size * 0.35f, cy + size * 0.5f);
         triangle.lineTo(cx + size * 0.55f, cy);
         triangle.close();
-        p.setColor(0xFFFFFFFF);
+        p.setColor(fade(0xFFFFFFFF));
         c.drawPath(triangle, p);
     }
 
-    private static void outline(Canvas c, RectF r, int outline, Paint p) {
+    private static void outline(Canvas c, RectF r, int outline, Paint p) { outline(c, r, outline, null, p); }
+
+    /// Шлях многокутника: вершини в частках рамки. Незамкнена ламана лише обводиться (лінія ряду діаграми).
+    private static Path polygon(RectF r, Shape s) {
+        Path path = new Path();
+        float[] pts = s.points;
+        for (int i = 0; i + 1 < pts.length; i += 2) {
+            float x = r.left + pts[i] * r.width(), y = r.top + pts[i + 1] * r.height();
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        if (s.closed) path.close();
+        return path;
+    }
+
+    private static void outline(Canvas c, RectF r, int outline, Shape s, Paint p) {
+        if (outline == POLYGON) {
+            if (s != null && s.points != null && s.points.length >= 4) c.drawPath(polygon(r, s), p);
+            return;
+        }
         switch (outline) {
             case ELLIPSE: c.drawOval(r, p); break;
             case ROUND: {
@@ -276,14 +495,17 @@ final class Pptx extends Deck {
         }
     }
 
-    private void fill(Canvas c, Fill f, RectF r, int outline, int h, Shadow shadow) {
+    private void fill(Canvas c, Fill f, RectF r, int outline, int h, Shadow shadow) { fill(c, f, r, outline, h, shadow, null); }
+
+    private void fill(Canvas c, Fill f, RectF r, int outline, int h, Shadow shadow, Shape s) {
         if (f.kind == FILL_NONE || outline == LINE) return;
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        if (shadow != null) p.setShadowLayer(Math.max(1f, shadow.blur * h), shadow.dx * h, shadow.dy * h, shadow.color);
+        if (shadow != null) p.setShadowLayer(Math.max(1f, shadow.blur * h), shadow.dx * h, shadow.dy * h, fade(shadow.color));
+        if (f.kind != FILL_SOLID) p.setAlpha(Math.round(255 * drawAlpha));
         switch (f.kind) {
             case FILL_SOLID:
-                p.setColor(f.color);
-                outline(c, r, outline, p);
+                p.setColor(fade(f.color));
+                outline(c, r, outline, s, p);
                 break;
             case FILL_GRADIENT:
                 if (f.radial) {
@@ -293,7 +515,7 @@ final class Pptx extends Deck {
                     float dx = (float) Math.cos(a) * r.width() / 2, dy = (float) Math.sin(a) * r.height() / 2;
                     p.setShader(new LinearGradient(r.centerX() - dx, r.centerY() - dy, r.centerX() + dx, r.centerY() + dy, f.colors, f.stops, Shader.TileMode.CLAMP));
                 }
-                outline(c, r, outline, p);
+                outline(c, r, outline, s, p);
                 break;
             case FILL_PICTURE: {
                 Bitmap picture = picture(f.part);
@@ -303,6 +525,54 @@ final class Pptx extends Deck {
             default:
                 break;
         }
+    }
+
+    /// Місце кожної фігури слайда за `cNvPr id`: {x, y, ширина, висота} у частках слайда; у груп — об'єднання дітей.
+    /// Потрібне, щоб порахувати вирази анімації `#ppt_x`.
+    Map<Integer, double[]> frames(SlideData slide) {
+        if (slide.frames != null) return slide.frames;
+        Map<Integer, double[]> frames = new HashMap<>();
+        for (Shape shape : slide.shapes) {
+            if (shape.decoration) continue;
+            if (shape.id != 0) unite(frames, shape.id, shape.frame);
+            for (int group : shape.ancestry) unite(frames, group, shape.frame);
+        }
+        slide.frames = frames;
+        return frames;
+    }
+
+    private static void unite(Map<Integer, double[]> frames, int id, RectF frame) {
+        double[] known = frames.get(id);
+        if (known == null) {
+            frames.put(id, new double[] {frame.left, frame.top, frame.width(), frame.height()});
+            return;
+        }
+        double left = Math.min(known[0], frame.left), top = Math.min(known[1], frame.top);
+        double right = Math.max(known[0] + known[2], frame.right), bottom = Math.max(known[1] + known[3], frame.bottom);
+        frames.put(id, new double[] {left, top, right - left, bottom - top});
+    }
+
+    /// Дані вставленого звуку чи ролика: вийняти з архіву в теку `dir` (один раз) і віддати файл.
+    File mediaFile(String part, File dir) {
+        ZipEntry entry = entries.get(part);
+        if (entry == null) return null;
+        String base = part.substring(part.lastIndexOf('/') + 1);
+        // Одне ім'я в різних файлах бути може («media1.mp3»): до нього — відбиток і розмір.
+        File file = new File(dir, Long.toHexString(entry.getCrc()) + "-" + entry.getSize() + "-" + base);
+        if (file.exists() && file.length() == entry.getSize()) return file;
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        File partial = new File(dir, file.getName() + ".part");
+        try (InputStream in = zip.getInputStream(entry); java.io.FileOutputStream out = new java.io.FileOutputStream(partial)) {
+            byte[] buffer = new byte[65536];
+            int n;
+            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            partial.delete();
+            return null;
+        }
+        return partial.renameTo(file) ? file : null;
     }
 
     private Bitmap picture(String part) {
@@ -336,19 +606,35 @@ final class Pptx extends Deck {
     }
 
     @SuppressWarnings("deprecation")
-    private void text(Canvas c, Shape s, RectF r, int w, int h) {
+    private void text(Canvas c, Shape s, RectF r, int w, int h, Map<Integer, PptxFx.ParaState> states) {
         if (s.paragraphs.isEmpty()) return;
-        // Внутрішні поля напису — близько відсотка полотна, як у «Слові».
-        RectF box = new RectF(r.left + w * 0.006f, r.top + h * 0.006f, r.right - w * 0.006f, r.bottom - h * 0.006f);
-        if (box.width() < 2 || box.height() < 2) return;
-        float scale = s.fontScale;
+        // Внутрішні поля напису — близько відсотка полотна, як у «Слові»; свої (клітинка таблиці, блок SmartArt, підпис
+        // діаграми) — {ліве, верхнє, праве, нижнє} у частках полотна.
+        RectF box = s.insets != null && s.insets.length == 4
+            ? new RectF(r.left + w * s.insets[0], r.top + h * s.insets[1], r.right - w * s.insets[2], r.bottom - h * s.insets[3])
+            : new RectF(r.left + w * 0.006f, r.top + h * 0.006f, r.right - w * 0.006f, r.bottom - h * 0.006f);
+        if (box.width() < 1 || box.height() < 1) return;
+        // Готовий напис для цього розміру кадру: анімація малює слайд по тридцять разів на секунду, а розкладати текст
+        // щоразу — це десятки мілісекунд. Лише коли абзаци не мають свого стану (прозорості по абзацах).
         StaticLayout layout = null;
-        // Стискаємо лише тоді, коли так робить сам PowerPoint (normAutofit), і починаємо з його числа.
-        for (int guard = 0; guard < 13; guard++) {
-            layout = layout(s, Math.round(box.width()), h, scale);
-            if (layout == null) return;
-            if (!s.shrinks || layout.getHeight() <= box.height() || scale <= 0.3f) break;
-            scale -= 0.08f;
+        int boxWidth = Math.round(box.width());
+        boolean plain = states == null && drawAlpha >= 0.999f;
+        if (plain && s.laid != null && s.laidW == w && s.laidH == h && s.laidBox == boxWidth) layout = s.laid;
+        if (layout == null) {
+            float scale = s.fontScale;
+            // Стискаємо лише тоді, коли так робить сам PowerPoint (normAutofit), і починаємо з його числа.
+            for (int guard = 0; guard < 13; guard++) {
+                layout = layout(s, boxWidth, h, scale, states);
+                if (layout == null) return;
+                if (!s.shrinks || layout.getHeight() <= box.height() || scale <= 0.3f) break;
+                scale -= 0.08f;
+            }
+            if (plain) {
+                s.laid = layout;
+                s.laidW = w;
+                s.laidH = h;
+                s.laidBox = boxWidth;
+            }
         }
         float visible = s.shrinks ? Math.min(layout.getHeight(), box.height()) : layout.getHeight();
         float top = "center".equals(s.anchor) ? box.centerY() - visible / 2 : "bottom".equals(s.anchor) ? box.bottom - visible : box.top;
@@ -358,8 +644,17 @@ final class Pptx extends Deck {
         c.restore();
     }
 
+    /// Колір з урахуванням стану абзацу: абзац, якого ще не показав ефект, лишається на місці, але прозорий.
+    private int tint(int color, Map<Integer, PptxFx.ParaState> states, int paragraph) {
+        PptxFx.ParaState state = states == null ? null : states.get(paragraph);
+        double factor = state == null ? 1 : state.visible ? state.opacity : 0;
+        factor *= drawAlpha;
+        if (factor >= 0.999) return color;
+        return Color.argb(Math.round(Color.alpha(color) * (float) Math.max(0, factor)), Color.red(color), Color.green(color), Color.blue(color));
+    }
+
     @SuppressWarnings("deprecation")
-    private StaticLayout layout(Shape s, int width, int h, float scale) {
+    private StaticLayout layout(Shape s, int width, int h, float scale, Map<Integer, PptxFx.ParaState> states) {
         float pointPx = (float) (h / (canvasH / 12700.0)) * scale;
         SpannableStringBuilder text = new SpannableStringBuilder();
         float spacing = 1f;
@@ -371,7 +666,7 @@ final class Pptx extends Deck {
                 text.append(para.bullet).append(' ');
                 Run lead = para.runs.get(0);
                 text.setSpan(new AbsoluteSizeSpan(Math.max(1, Math.round(lead.size * pointPx))), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                text.setSpan(new ForegroundColorSpan(para.bulletColor != null ? para.bulletColor : lead.color), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new ForegroundColorSpan(tint(para.bulletColor != null ? para.bulletColor : lead.color, states, i)), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             for (Run run : para.runs) {
                 int from = text.length();
@@ -379,7 +674,7 @@ final class Pptx extends Deck {
                 int to = text.length();
                 if (to == from) continue;
                 text.setSpan(new AbsoluteSizeSpan(Math.max(1, Math.round(run.size * pointPx))), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                text.setSpan(new ForegroundColorSpan(run.color), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new ForegroundColorSpan(tint(run.color, states, i)), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 int style = (run.bold ? Typeface.BOLD : 0) | (run.italic ? Typeface.ITALIC : 0);
                 if (style != 0) text.setSpan(new StyleSpan(style), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 if (run.underline) text.setSpan(new UnderlineSpan(), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -405,7 +700,7 @@ final class Pptx extends Deck {
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         paint.setColor(0xFF000000);
         paint.setTextSize(18 * pointPx);
-        if (s.textShadow != null) paint.setShadowLayer(Math.max(1f, s.textShadow.blur * h), s.textShadow.dx * h, s.textShadow.dy * h, s.textShadow.color);
+        if (s.textShadow != null) paint.setShadowLayer(Math.max(1f, s.textShadow.blur * h), s.textShadow.dx * h, s.textShadow.dy * h, fade(s.textShadow.color));
         return new StaticLayout(text, paint, Math.max(1, width), Layout.Alignment.ALIGN_NORMAL, Math.max(0.6f, Math.min(3f, spacing)), 0f, false);
     }
 
@@ -445,16 +740,21 @@ final class Pptx extends Deck {
         if (!"0".equals(attr(self.root, "showMasterSp"))) {
             for (Part source : new Part[] {master, layout}) {
                 Element tree = source == null ? null : desc(source.root, "spTree");
-                if (tree != null) collect(tree, slide.shapes, source, null, null, null, true);
+                if (tree != null) collect(tree, slide.shapes, source, null, null, null, true, Collections.<Integer>emptyList());
             }
         }
         Element tree = desc(self.root, "spTree");
-        if (tree != null) collect(tree, slide.shapes, self, layout == null ? null : layout.root, master == null ? null : master.root, null, false);
+        if (tree != null) collect(tree, slide.shapes, self, layout == null ? null : layout.root, master == null ? null : master.root, null, false, Collections.<Integer>emptyList());
+        // Як слайд змінює попередній і що відбувається всередині: перехід, кроки анімації, звук і ролики.
+        try {
+            slide.transition = PptxFx.readTransition(self.root);
+            slide.timeline = PptxFx.readTimeline(self.root);
+        } catch (Throwable ignored) { }
         return slide;
     }
 
     /// Перерахунок місця фігури з координат групи в координати слайда.
-    private static final class Group {
+    static final class Group {
         double childX, childY, childW, childH, placedX, placedY, placedW, placedH;
 
         double[] apply(double x, double y, double w, double h) {
@@ -463,7 +763,7 @@ final class Pptx extends Deck {
         }
     }
 
-    private void collect(Element tree, List<Shape> shapes, Part part, Element layout, Element master, Group group, boolean decorationsOnly) {
+    private void collect(Element tree, List<Shape> shapes, Part part, Element layout, Element master, Group group, boolean decorationsOnly, List<Integer> groups) {
         for (Element element : children(tree, null)) {
             String local = local(element);
             Element named = desc(element, "cNvPr");
@@ -475,6 +775,10 @@ final class Pptx extends Deck {
                     shape = readShape(element, part, layout, master);
                 } catch (Throwable ignored) { }
                 if (shape == null) continue;
+                shape.id = shapeId(element);
+                shape.name = attr(named, "name") == null ? "" : attr(named, "name");
+                shape.ancestry = groups;
+                shape.decoration = decorationsOnly;
                 if (group != null) {
                     double[] moved = group.apply(shape.frame.left * canvasW, shape.frame.top * canvasH, shape.frame.width() * canvasW, shape.frame.height() * canvasH);
                     shape.frame = new RectF((float) (moved[0] / canvasW), (float) (moved[1] / canvasH),
@@ -499,22 +803,102 @@ final class Pptx extends Deck {
                     inner.placedW = placed[2];
                     inner.placedH = placed[3];
                 }
-                collect(element, shapes, part, layout, master, inner, decorationsOnly);
+                List<Integer> inside = groups;
+                int groupId = shapeId(element);
+                if (groupId != 0) {
+                    inside = new ArrayList<>(groups);
+                    inside.add(groupId);
+                }
+                collect(element, shapes, part, layout, master, inner, decorationsOnly, inside);
+            } else if (local.equals("graphicFrame")) {
+                // Таблиця (`a:tbl`), діаграма (`c:chart`), SmartArt (`dgm:relIds`): розкладаємо на звичайні фігури —
+                // прямокутники, лінії, многокутники й текст, — далі їх малює той самий код, що й решту слайда (PptxGraphics).
+                // Інше (вставлений об'єкт OLE) — запасна картинка всередині.
+                List<Shape> built = null;
+                try {
+                    built = PptxGraphics.graphicFrame(this, element, part, group, groups, decorationsOnly);
+                } catch (Throwable ignored) { }
+                if (built != null && !built.isEmpty()) shapes.addAll(built);
+                else {
+                    Element data = desc(element, "graphicData");
+                    if (data != null) collect(data, shapes, part, layout, master, group, decorationsOnly, groups);
+                }
+            } else if (local.equals("oleObj")) {
+                // Запасна картинка вставленого об'єкта (`p:oleObj/p:pic`) — усередині graphicFrame.
+                collect(element, shapes, part, layout, master, group, decorationsOnly, groups);
             } else if (local.equals("AlternateContent")) {
                 // PowerPoint кладе в mc:AlternateContent усе, чого не знають старіші читачі: 3D-моделі, ролики й звук із ефектами,
                 // morph, масштаб слайда. До кожного такого вибору є запасний варіант (mc:Fallback) — зазвичай картинка-знімок,
                 // — без нього береться mc:Choice. Раніше такі слайди виходили порожніми.
                 int before = shapes.size();
                 Element fallback = child(element, "Fallback");
-                if (fallback != null) collect(fallback, shapes, part, layout, master, group, decorationsOnly);
+                if (fallback != null) collect(fallback, shapes, part, layout, master, group, decorationsOnly, groups);
                 if (shapes.size() == before) {
                     for (Element choice : children(element, "Choice")) {
-                        collect(choice, shapes, part, layout, master, group, decorationsOnly);
+                        collect(choice, shapes, part, layout, master, group, decorationsOnly, groups);
                         if (shapes.size() > before) break;
                     }
                 }
             }
         }
+    }
+
+    /// Номер фігури: `p:nvSpPr/p:cNvPr`, `p:nvPicPr/p:cNvPr`, `p:nvGrpSpPr/p:cNvPr`.
+    static int shapeId(Element element) {
+        Element named = desc(element, "cNvPr");
+        return (int) number(attr(named, "id"), 0);
+    }
+
+    /// Звук чи ролик, вставлений у фігуру: `a:audioFile`/`a:videoFile` (посилання) і `p14:media` (дані в архіві).
+    private static Embed embed(Element element, Part part) {
+        Element nvPr = null;
+        for (Element child : children(element, null)) {
+            if (local(child).startsWith("nv")) {
+                nvPr = child(child, "nvPr");
+                if (nvPr != null) break;
+            }
+        }
+        if (nvPr == null) return null;
+        Boolean video = null;
+        String linked = null;
+        for (Element child : children(nvPr, null)) {
+            switch (local(child)) {
+                case "videoFile": case "quickTimeFile":
+                    video = true;
+                    linked = PptxFx.attrLocal(child, "link");
+                    break;
+                case "audioFile": case "wavAudioFile":
+                    video = false;
+                    linked = PptxFx.attrLocal(child, "link") != null ? PptxFx.attrLocal(child, "link") : PptxFx.attrLocal(child, "embed");
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (video == null) return null;
+        Embed result = new Embed();
+        result.video = video;
+        Element extra = desc(nvPr, "media");
+        if (extra != null) {
+            String embedded = PptxFx.attrLocal(extra, "embed");
+            if (embedded != null && part.relations.get(embedded) != null) result.part = resolve(part.relations.get(embedded), part.name);
+            Element trim = child(extra, "trim");
+            if (trim != null) {
+                result.trimStart = number(attr(trim, "st"), 0) / 1000;
+                result.trimEnd = attr(trim, "end") == null ? -1 : number(attr(trim, "end"), 0) / 1000;
+            }
+            Element fade = child(extra, "fade");
+            if (fade != null) {
+                result.fadeIn = number(attr(fade, "in"), 0) / 1000;
+                result.fadeOut = number(attr(fade, "out"), 0) / 1000;
+            }
+        }
+        if (result.part == null && linked != null && part.relations.get(linked) != null) {
+            String target = part.relations.get(linked);
+            if (target.contains("://")) result.link = target;
+            else result.part = resolve(target, part.name);
+        }
+        return result;
     }
 
     private Shape readShape(Element element, Part part, Element layout, Element master) {
@@ -568,6 +952,7 @@ final class Pptx extends Deck {
         }
 
         s.video = desc(element, "videoFile") != null || desc(element, "quickTimeFile") != null;
+        s.media = embed(element, part);
 
         Element body = desc(element, "bodyPr");
         String anchor = attr(body, "anchor");
@@ -632,7 +1017,16 @@ final class Pptx extends Deck {
         return roots;
     }
 
-    private List<Para> paragraphs(Element element, Element layout, Element master) {
+    /// Властивості тексту, що йдуть «знизу»: стиль таблиці (`tcTxStyle`) і посилання на шрифт блока SmartArt
+    /// (`dsp:style/fontRef`). Власні властивості шматка сильніші, стилі презентації за умовчанням — слабші.
+    static final class TextBase {
+        Integer color;
+        boolean bold, italic;
+    }
+
+    private List<Para> paragraphs(Element element, Element layout, Element master) { return paragraphs(element, layout, master, null); }
+
+    List<Para> paragraphs(Element element, Element layout, Element master, TextBase base) {
         List<Para> result = new ArrayList<>();
         Element body = child(element, "txBody");
         if (body == null) return result;
@@ -708,11 +1102,15 @@ final class Pptx extends Deck {
                 }
                 Element style = child(run, "rPr");
                 r.size = (float) (number(own(style, defaults, "sz"), 1800) / 100.0);
-                r.bold = "1".equals(own(style, defaults, "b"));
-                r.italic = "1".equals(own(style, defaults, "i"));
+                String bold = attr(style, "b"), italic = attr(style, "i");
+                if (bold == null) bold = base != null && base.bold ? "1" : own(null, defaults, "b");
+                if (italic == null) italic = base != null && base.italic ? "1" : own(null, defaults, "i");
+                r.bold = "1".equals(bold);
+                r.italic = "1".equals(italic);
                 String underline = own(style, defaults, "u");
                 r.underline = underline != null && !underline.equals("none");
                 Integer color = style == null ? null : directColor(style, null);
+                if (color == null && base != null) color = base.color;
                 for (Element def : defaults) if (color == null) color = directColor(def, null);
                 r.color = color == null ? 0xFF000000 : color;
                 String font = fontName(style);
@@ -784,7 +1182,7 @@ final class Pptx extends Deck {
         return null;
     }
 
-    private static double[] frame(Element element) {
+    static double[] frame(Element element) {
         Element xfrm = desc(element, "xfrm");
         Element off = xfrm == null ? null : child(xfrm, "off"), ext = xfrm == null ? null : child(xfrm, "ext");
         if (off == null || ext == null || attr(off, "x") == null || attr(ext, "cx") == null) return null;
@@ -847,7 +1245,7 @@ final class Pptx extends Deck {
         return f;
     }
 
-    private Fill gradient(Element fill, Integer phClr) {
+    Fill gradient(Element fill, Integer phClr) {
         if (fill == null) return null;
         Element list = child(fill, "gsLst");
         if (list == null) return null;
@@ -903,13 +1301,13 @@ final class Pptx extends Deck {
         themeRelations = relations(themePart);
     }
 
-    private Integer directColor(Element element, Integer phClr) {
+    Integer directColor(Element element, Integer phClr) {
         Element solid = child(element, "solidFill");
         return solid == null ? null : colorOf(solid, phClr);
     }
 
     /// Колір із вузла, де лежить `srgbClr` чи `schemeClr`, з його поправками (світліше, темніше, прозорість).
-    private Integer colorOf(Element holder, Integer phClr) {
+    Integer colorOf(Element holder, Integer phClr) {
         Element own = child(holder, "srgbClr");
         if (own != null) {
             Integer value = hex(attr(own, "val"));
@@ -931,7 +1329,7 @@ final class Pptx extends Deck {
         return null;
     }
 
-    private static Integer defaultScheme(String name) {
+    static Integer defaultScheme(String name) {
         switch (name) {
             case "bg1": case "lt1": case "background1": return 0xFFFFFFFF;
             case "tx1": case "dk1": case "text1": return 0xFF000000;
@@ -941,7 +1339,7 @@ final class Pptx extends Deck {
         }
     }
 
-    private static Integer hex(String value) {
+    static Integer hex(String value) {
         if (value == null || value.trim().length() < 6) return null;
         try {
             return 0xFF000000 | (int) (Long.parseLong(value.trim(), 16) & 0xFFFFFF);
@@ -955,7 +1353,7 @@ final class Pptx extends Deck {
     private static double gamma(double c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
 
     /// Поправки кольору OOXML: tint, shade, lumMod, lumOff, satMod, alpha — у тому порядку, як записані.
-    private static int transformed(int color, Element element) {
+    static int transformed(int color, Element element) {
         List<Element> changes = children(element, null);
         if (changes.isEmpty()) return color;
         double r = Color.red(color) / 255.0, g = Color.green(color) / 255.0, b = Color.blue(color) / 255.0, alpha = Color.alpha(color) / 255.0;
@@ -972,7 +1370,7 @@ final class Pptx extends Deck {
                     g = gamma(linear(g) * v);
                     b = gamma(linear(b) * v);
                     break;
-                case "lumMod": case "lumOff": case "satMod": {
+                case "lumMod": case "lumOff": case "satMod": case "satOff": case "hueOff": {
                     float[] hsl = new float[3];
                     double hi = Math.max(r, Math.max(g, b)), lo = Math.min(r, Math.min(g, b)), l = (hi + lo) / 2, h = 0, s = 0;
                     if (hi > lo) {
@@ -984,6 +1382,12 @@ final class Pptx extends Deck {
                     if (local(node).equals("lumMod")) l = Math.min(1, Math.max(0, l * v));
                     if (local(node).equals("lumOff")) l = Math.min(1, Math.max(0, l + v));
                     if (local(node).equals("satMod")) s = Math.min(1, Math.max(0, s * v));
+                    if (local(node).equals("satOff")) s = Math.min(1, Math.max(0, s + v));
+                    if (local(node).equals("hueOff")) {
+                        // Зсув відтінку — у 60 000-х градуса; у SmartArt «різнобарвний» ряд кольорів зроблено саме ним.
+                        h += number(attr(node, "val"), 0) / 21_600_000.0;
+                        h -= Math.floor(h);
+                    }
                     if (!(s > 0)) {
                         r = g = b = l;
                     } else {
@@ -1017,7 +1421,7 @@ final class Pptx extends Deck {
 
     // MARK: Архів і XML
 
-    private Element xml(String name) {
+    Element xml(String name) {
         ZipEntry entry = entries.get(name);
         if (entry == null) return null;
         try (InputStream in = zip.getInputStream(entry)) {
@@ -1030,7 +1434,7 @@ final class Pptx extends Deck {
         }
     }
 
-    private Map<String, String> relations(String part) {
+    Map<String, String> relations(String part) {
         Map<String, String> result = new HashMap<>();
         int slash = part.lastIndexOf('/');
         String folder = slash < 0 ? "" : part.substring(0, slash), name = part.substring(slash + 1);
@@ -1043,7 +1447,7 @@ final class Pptx extends Deck {
         return result;
     }
 
-    private static String resolve(String target, String part) {
+    static String resolve(String target, String part) {
         if (target.startsWith("/")) return target.substring(1);
         List<String> pieces = new ArrayList<>();
         int slash = part.lastIndexOf('/');
@@ -1069,7 +1473,7 @@ final class Pptx extends Deck {
         }
     }
 
-    private static double number(String value, double fallback) {
+    static double number(String value, double fallback) {
         if (value == null) return fallback;
         try {
             return Double.parseDouble(value.trim());
@@ -1078,18 +1482,18 @@ final class Pptx extends Deck {
         }
     }
 
-    private static String local(Node node) {
+    static String local(Node node) {
         String name = node.getNodeName();
         int colon = name.indexOf(':');
         return colon >= 0 ? name.substring(colon + 1) : name;
     }
 
-    private static String attr(Element element, String name) {
+    static String attr(Element element, String name) {
         return element == null || !element.hasAttribute(name) ? null : element.getAttribute(name);
     }
 
     /// Атрибут з простором назв («r:embed», «r:id») — за закінченням імені.
-    private static String attrEnding(Element element, String ending) {
+    static String attrEnding(Element element, String ending) {
         NamedNodeMap all = element.getAttributes();
         for (int i = 0; i < all.getLength(); i++) {
             Node a = all.item(i);
@@ -1099,7 +1503,7 @@ final class Pptx extends Deck {
     }
 
     /// Прямі нащадки з такою назвою (без простору назв); `null` — усі елементи.
-    private static List<Element> children(Element element, String name) {
+    static List<Element> children(Element element, String name) {
         List<Element> out = new ArrayList<>();
         if (element == null) return out;
         NodeList list = element.getChildNodes();
@@ -1110,7 +1514,7 @@ final class Pptx extends Deck {
         return out;
     }
 
-    private static Element child(Element element, String name) {
+    static Element child(Element element, String name) {
         if (element == null) return null;
         NodeList list = element.getChildNodes();
         for (int i = 0; i < list.getLength(); i++) {
@@ -1120,7 +1524,7 @@ final class Pptx extends Deck {
         return null;
     }
 
-    private static Element path(Element element, String... names) {
+    static Element path(Element element, String... names) {
         Element at = element;
         for (String name : names) {
             at = child(at, name);
@@ -1130,7 +1534,7 @@ final class Pptx extends Deck {
     }
 
     /// Перший нащадок будь-якої глибини з такою назвою, у порядку документа.
-    private static Element desc(Element element, String name) {
+    static Element desc(Element element, String name) {
         if (element == null) return null;
         NodeList list = element.getChildNodes();
         for (int i = 0; i < list.getLength(); i++) {
@@ -1143,7 +1547,7 @@ final class Pptx extends Deck {
         return null;
     }
 
-    private static List<Element> descs(Element element, String name) {
+    static List<Element> descs(Element element, String name) {
         List<Element> out = new ArrayList<>();
         gather(element, name, out);
         return out;

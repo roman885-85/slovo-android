@@ -105,12 +105,17 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
     private EGLSurface encoder = EGL14.EGL_NO_SURFACE;
     private int encoderW, encoderH;
     private long encoderPeriodMs = 40;
+    /// Кадри кодера й NDI йдуть по рівній сітці (минулий момент + точний період у наносекундах), а не «через період
+    /// від початку кожного кадру»: інакше затримка пробудження накопичується, темп з'їжджає, а відео (YouTube 25/30/60
+    /// к/с) приймач бачить із періодичними дублями й пропусками — «мікрозупинками».
+    private long encoderPeriodNs = 40_000_000L, encoderNextNs;
     private final Runnable encoderTick = this::encoderTick;
 
     // NDI (UYVY)
     private UyvySink ndi;
     private int ndiW, ndiH;
     private long ndiPeriodMs = 40;
+    private long ndiPeriodNs = 40_000_000L, ndiNextNs;
     private int fbo, fboTexture, ndiSlot;
     private final ByteBuffer[] ndiBuffers = new ByteBuffer[2];
     private final Runnable ndiTick = this::ndiTick;
@@ -551,6 +556,8 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
             p.encoderW = w;
             p.encoderH = h;
             p.encoderPeriodMs = Math.max(10, 1000L / Math.max(1, fps));
+            p.encoderPeriodNs = 1_000_000_000L / Math.max(1, fps);
+            p.encoderNextNs = 0;
             p.gl.post(p.encoderTick);
         });
     }
@@ -580,11 +587,24 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
             p.ndiW = w & ~1;
             p.ndiH = h;
             p.ndiPeriodMs = Math.max(10, 1000L / Math.max(1, fps));
+            p.ndiPeriodNs = 1_000_000_000L / Math.max(1, fps);
+            p.ndiNextNs = 0;
             p.makeFbo(p.ndiW / 2, p.ndiH);
             p.ndiFrame = -1;
             p.ndiLast = -1;
             for (int i = 0; i < 2; i++) p.ndiBuffers[i] = ByteBuffer.allocateDirect(p.ndiW * p.ndiH * 2).order(ByteOrder.nativeOrder());
             p.gl.post(p.ndiTick);
+        });
+    }
+
+    /// Змінити частоту NDI «на льоту» (без перестворення буферів): наприклад 30 к/с, поки грає відео чи YouTube.
+    static void setNdiRate(int fps) {
+        Program p = I;
+        if (p == null) return;
+        p.onGl(() -> {
+            p.ndiPeriodMs = Math.max(10, 1000L / Math.max(1, fps));
+            p.ndiPeriodNs = 1_000_000_000L / Math.max(1, fps);
+            p.ndiNextNs = 0;
         });
     }
 
@@ -787,7 +807,9 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
 
     private void encoderTick() {
         if (encoder == EGL14.EGL_NO_SURFACE) return;
-        long next = SystemClock.uptimeMillis() + encoderPeriodMs;
+        long now = System.nanoTime();
+        if (encoderNextNs == 0 || Math.abs(now - encoderNextNs) > 3 * encoderPeriodNs) encoderNextNs = now;
+        encoderNextNs += encoderPeriodNs;
         // Кодер не встигає — цей кадр пропустити: черга в кодері не росте, і затримка не накопичується.
         boolean keyed = keyLive;
         if ((hasFrame || keyed && keyHasFrame) && !LiveStream.encoderBehind() && EGL14.eglMakeCurrent(dpy, encoder, encoder, ctx)) {
@@ -804,7 +826,7 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
             Trace.step(4, "віддано кодеру");
             EGL14.eglMakeCurrent(dpy, pbuffer, pbuffer, ctx);
         }
-        gl.postAtTime(encoderTick, next);
+        gl.postAtTime(encoderTick, SystemClock.uptimeMillis() + Math.max(0L, (encoderNextNs - System.nanoTime()) / 1_000_000L));
     }
 
     /// Номер кадру зали, з якого зроблено останній кадр NDI, і де він лежить.
@@ -813,7 +835,10 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
 
     private void ndiTick() {
         if (ndi == null) return;
-        long next = SystemClock.uptimeMillis() + (ndiIdle ? 1000 : ndiPeriodMs);
+        long period = ndiIdle ? 1_000_000_000L : ndiPeriodNs;
+        long now = System.nanoTime();
+        if (ndiNextNs == 0 || Math.abs(now - ndiNextNs) > 3 * period) ndiNextNs = now;
+        ndiNextNs += period;
         if (hasFrame && ndiFrame == frames && ndiLast >= 0) {
             // Зал не змінився — той самий кадр ще раз, без читання з відеокарти (приймач чекає рівного темпу).
             UyvySink sink = ndi;
@@ -838,7 +863,7 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
             long waited = (System.nanoTime() - t0) / 1000;
             if (waited > ndiWaitMaxUs) ndiWaitMaxUs = waited;
         }
-        gl.postAtTime(ndiTick, next);
+        gl.postAtTime(ndiTick, SystemClock.uptimeMillis() + Math.max(0L, (ndiNextNs - System.nanoTime()) / 1_000_000L));
     }
 
     // MARK: Малювання
