@@ -99,6 +99,10 @@ fi
 
 # Чи не взято чогось, чого немає на Android 5: звірка зі списком версій SDK.
 say "Перевіряю, що код працює з Android 5.0 (API $MIN)"
+# Спершу перевірка перевіряє сама себе на зразку з відомими викликами: колись вона не знаходила
+# жодного методу й мовчки казала «0».
+/usr/bin/python3 tools/check-api-test.py "$JAR" "$PLATFORM/data/api-versions.xml" "$JAVA_HOME/bin" "$WORK/build" \
+  || die "Перевірка версій API не пройшла самоперевірку (див. вище) — її результатам вірити не можна"
 /usr/bin/python3 tools/check-api.py "$WORK/build/classes" "$PLATFORM/data/api-versions.xml" $MIN "$JAVA_HOME/bin/javap" \
   || die "У коді є виклики, яких немає на API $MIN без перевірки версії"
 [ "$CHECK_ONLY" = 1 ] && { say "Перевірки пройдено"; exit 0; }

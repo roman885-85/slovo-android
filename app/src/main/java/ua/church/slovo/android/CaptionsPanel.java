@@ -134,7 +134,7 @@ final class CaptionsPanel extends Panel implements Speech.Sink {
             int index = i;
             String name = i < 4 ? Speech.LANG_NAMES[i] : W.t("Авто");
             langBtns[i] = Ui.button(a, name, Ui.CARD2, () -> setLanguage(index < 4 ? Speech.LANGS[index] : "auto"));
-            langBtns[i].setTextSize(14);
+            Ui.fit(langBtns[i], 14);
             langBtns[i].setPadding(0, 0, 0, 0);
             langs.addView(langBtns[i], Ui.lp(0, Ui.dp(44), 1, 3));
         }

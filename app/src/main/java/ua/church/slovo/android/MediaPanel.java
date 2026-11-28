@@ -46,7 +46,7 @@ final class MediaPanel extends Panel implements Media.Listener {
     private ListView list;
     private android.widget.ImageView playBtn;
     private TextView timeLabel, repeatBtn, nextBtn, nowLabel;
-    private LinearLayout empty;
+    private View empty;
     private SeekBar seek, volume;
     private final Runnable tick = this::tick;
 
@@ -241,12 +241,21 @@ final class MediaPanel extends Panel implements Media.Listener {
         }
         nowLabel.setText(m.error.isEmpty() ? m.title : W.t("Помилка відтворення: ") + explain(m.error));
         nowLabel.setTextColor(m.error.isEmpty() ? Ui.TEXT : Ui.LIVE);
+        // Власник заборонив вбудовування — ролик усе одно можна відкрити в самому YouTube (на цьому пристрої, не в залі).
+        boolean blocked = m.youtube && !m.ytId.isEmpty() && (m.error.equals("YouTube 101") || m.error.equals("YouTube 150"));
+        nowLabel.setMaxLines(blocked ? 3 : 1);
+        nowLabel.setOnClickListener(blocked ? v -> {
+            try {
+                a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://www.youtube.com/watch?v=" + m.ytId)));
+            } catch (Exception ignored) { }
+        } : null);
         if (m.error.isEmpty() && m.title.isEmpty()) nowLabel.setText(W.t("Нічого не грає"));
         if (a.active == this) a.main.postDelayed(tick, 500);
     }
 
     private static String explain(String error) {
-        if (error.equals("YouTube 101") || error.equals("YouTube 150")) return W.t("власник ролика заборонив показ поза YouTube");
+        if (error.equals("YouTube 101") || error.equals("YouTube 150")) return W.t("власник ролика заборонив показ поза YouTube — торкніться, щоб відкрити в самому YouTube");
         if (error.equals("YouTube 100")) return W.t("ролик вилучено або він закритий");
         if (error.equals("YouTube -1")) return W.t("немає зв'язку з YouTube");
         return error;

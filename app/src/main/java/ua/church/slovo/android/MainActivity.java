@@ -47,7 +47,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     private PreviewView previewView;
     private FrameLayout content;
     private LinearLayout nav;
-    private TextView showBtn, hideBtn, blackChip, textChip, freezeChip, autoChip, liveTitle, previewTitle, livePill, statusPill, banner, updateBar;
+    private TextView showBtn, hideBtn, textChip, freezeChip, autoChip, liveTitle, previewTitle, livePill, statusPill, banner, updateBar;
     /// Запропонована нова версія (лишається й після перебудови екрана — зміни мови).
     private Updates.Release offeredUpdate;
     /// Згорнуті екрани: смужка з тим, що в залі й далі, — і кнопка розгорнути (завжди на виду).
@@ -281,7 +281,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         nav.setBackgroundColor(0xFF10141B);
         LinearLayout stage = buildStage(wide);
 
-        root.addView(topBar(), Ui.lp(Ui.FILL, Ui.dp(52), 0));
+        root.addView(topBar(), Ui.lp(Ui.FILL, Ui.dp(wide ? 52 : 44), 0));
         banner = Ui.label(this, "", 13, Ui.TEXT);
         banner.setBackgroundColor(Ui.alpha(Ui.ACCENT, 0x40));
         banner.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(6));
@@ -295,9 +295,11 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         updateBar.setVisibility(View.GONE);
         root.addView(updateBar, Ui.lp(Ui.FILL, Ui.WRAP, 0));
         showUpdate(offeredUpdate);
-        soundHint = Ui.label(this, "", 13, Ui.TEXT);
+        soundHint = Ui.label(this, "", 12.5f, Ui.TEXT);
+        soundHint.setMaxLines(1);
+        soundHint.setEllipsize(android.text.TextUtils.TruncateAt.END);
         soundHint.setBackground(Ui.ripple(Ui.round(Ui.alpha(Ui.WARN, 0x40), 0), 0));
-        soundHint.setPadding(Ui.dp(16), Ui.dp(7), Ui.dp(16), Ui.dp(7));
+        soundHint.setPadding(Ui.dp(16), Ui.dp(5), Ui.dp(16), Ui.dp(5));
         soundHint.setClickable(true);
         soundHint.setFocusable(true);
         soundHint.setOnClickListener(v -> SoundTap.ask(this));
@@ -320,7 +322,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
             View edge = new View(this);
             edge.setBackgroundColor(Ui.LINE);
             root.addView(edge, Ui.lp(Ui.FILL, Ui.dp(1), 0));
-            root.addView(nav, Ui.lp(Ui.FILL, Ui.dp(62), 0));
+            root.addView(nav, Ui.lp(Ui.FILL, Ui.dp(56), 0));
         }
         setContentView(root);
         fillNav();
@@ -355,8 +357,8 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         bar.addView(statusPill, Ui.lp(Ui.WRAP, Ui.dp(32), 0, 0, 0, 4, 0));
         outputsBtn = Ui.iconButton(this, R.drawable.ic_cast, 0x00000000, () -> openTab(outputs));
         settingsBtn = Ui.iconButton(this, R.drawable.ic_settings, 0x00000000, () -> openTab(settings));
-        bar.addView(outputsBtn, Ui.lp(Ui.dp(46), Ui.dp(46), 0));
-        bar.addView(settingsBtn, Ui.lp(Ui.dp(46), Ui.dp(46), 0));
+        bar.addView(outputsBtn, Ui.lp(Ui.dp(42), Ui.dp(42), 0));
+        bar.addView(settingsBtn, Ui.lp(Ui.dp(42), Ui.dp(42), 0));
         return bar;
     }
 
@@ -366,7 +368,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     /// а згорнуті картки лишають смужку «Зал · Далі» з кнопкою «Екрани» — розгорнути назад.
     private LinearLayout buildStage(boolean wide) {
         LinearLayout stage = Ui.col(this);
-        stage.setPadding(Ui.dp(10), Ui.dp(2), Ui.dp(10), Ui.dp(8));
+        stage.setPadding(Ui.dp(10), Ui.dp(2), Ui.dp(10), Ui.dp(wide ? 8 : 4));
         boolean stack = wide && heightDp() >= 600;
 
         previewView = new PreviewView(this);
@@ -401,21 +403,28 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         // Показати / Сховати і крок назад-уперед.
         LinearLayout actions = Ui.row(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(Ui.iconButton(this, R.drawable.ic_left, Ui.CARD2, () -> stepLive(-1)), Ui.lp(Ui.dp(52), Ui.dp(54), 0));
+        int rowH = wide ? 54 : 46;   // на телефоні рядок «Показати» нижчий: головне місце — списку розділу
+        actions.addView(Ui.iconButton(this, R.drawable.ic_left, Ui.CARD2, () -> stepLive(-1)), Ui.lp(Ui.dp(wide ? 52 : 46), Ui.dp(rowH), 0));
         showBtn = Ui.primary(this, R.drawable.ic_play, W.t("Показати"), this::show);
         showBtn.setAllCaps(true);
         showBtn.setLetterSpacing(0.04f);
         showBtn.setMaxLines(1);
-        actions.addView(showBtn, Ui.lp(0, Ui.dp(54), 1.6f, 6, 0, 0, 0));
+        actions.addView(showBtn, Ui.lp(0, Ui.dp(rowH), 1.6f, 6, 0, 0, 0));
         hideBtn = Ui.button(this, R.drawable.ic_close, W.t("Сховати"), Ui.CARD2, this::hideHall);
         hideBtn.setMaxLines(1);
         hideBtn.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
-        actions.addView(hideBtn, Ui.lp(0, Ui.dp(54), 1f, 6, 0, 6, 0));
-        actions.addView(Ui.iconButton(this, R.drawable.ic_right, Ui.CARD2, () -> stepLive(1)), Ui.lp(Ui.dp(52), Ui.dp(54), 0));
-        stage.addView(actions, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, 2, 0, 8));
+        actions.addView(hideBtn, Ui.lp(0, Ui.dp(rowH), 1f, 6, 0, 6, 0));
+        actions.addView(Ui.iconButton(this, R.drawable.ic_right, Ui.CARD2, () -> stepLive(1)), Ui.lp(Ui.dp(wide ? 52 : 46), Ui.dp(rowH), 0));
+        stage.addView(actions, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, 2, 0, wide ? 8 : 6));
 
-        // Ряд плиток: усе видно одразу, без прокрутки.
-        blackChip = Ui.tool(this, R.drawable.ic_black, W.t("Чорний екран"), () -> Stage.setBlack(!Stage.black));
+        // Кнопки під «Показати» за умовчанням сховані: довга вузька кнопка «Меню» розсуває їх, а повторний дотик
+        // (тепер вона зветься «Сховати меню») задвигає назад. Усередині — плитки рівними рядами, без прокрутки.
+        menuBar = Ui.button(this, R.drawable.ic_down, W.t("Меню"), Ui.CARD, this::toggleTools);
+        menuBar.setMinHeight(0);
+        menuBar.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
+        menuBar.setMaxLines(1);
+        stage.addView(menuBar, Ui.lp(Ui.FILL, Ui.dp(wide ? 32 : 28), 0, 0, 0, 0, 0));
+        toolsBox = Ui.col(this);
         textChip = Ui.tool(this, R.drawable.ic_hide, W.t("Без тексту"), () -> Stage.setNoText(!Stage.noText));
         freezeChip = Ui.tool(this, R.drawable.ic_freeze, W.t("Стоп-кадр"), () -> Stage.setFrozen(!Stage.frozen));
         autoChip = Ui.tool(this, R.drawable.ic_timer, W.t("Авто"), this::autoDialog);
@@ -424,18 +433,71 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         // Вигляд слайдів і ефекти — під рукою, а не лише в налаштуваннях.
         TextView lookChip = Ui.tool(this, R.drawable.ic_palette, W.t("Вигляд"), () -> StyleEditor.quick(this, styleKind()));
         TextView fxChip = Ui.tool(this, R.drawable.ic_effects, W.t("Ефекти"), () -> StyleEditor.effects(this));
-        View[] all = {blackChip, textChip, freezeChip, autoChip, addChip, lookChip, fxChip, fold};
-        // На широкому екрані — один ряд, на телефоні — два по чотири (вісім плиток в один ряд не читаються).
+        View[] all = {textChip, freezeChip, autoChip, addChip, lookChip, fxChip, fold};
+        // На широкому екрані — один ряд, на телефоні — два (чотири й три; сім плиток в один ряд не читаються).
         int perRow = wide() ? all.length : 4;
         for (int from = 0; from < all.length; from += perRow) {
+            int end = Math.min(from + perRow, all.length);
             LinearLayout tools = Ui.row(this);
-            for (int i = from; i < from + perRow; i++) {
-                tools.addView(all[i], Ui.lp(0, Ui.dp(wide() ? 56 : 52), 1, i == from ? 0 : 3, 0, i == from + perRow - 1 ? 0 : 3, 0));
+            for (int i = from; i < end; i++) {
+                tools.addView(all[i], Ui.lp(0, Ui.dp(wide() ? 56 : 52), 1, i == from ? 0 : 3, 0, i == end - 1 ? 0 : 3, 0));
             }
-            stage.addView(tools, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, from == 0 ? 0 : 6, 0, 0));
+            toolsBox.addView(tools, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, from == 0 ? 0 : 6, 0, 0));
         }
+        stage.addView(toolsBox, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, 6, 0, 0));
+        setTools(toolsOpen, false);
         applyFold();
         return stage;
+    }
+
+    private TextView menuBar;
+    private LinearLayout toolsBox;
+    private boolean toolsOpen;
+    private android.animation.ValueAnimator toolsAnim;
+
+    private void toggleTools() { setTools(!toolsOpen, true); }
+
+    /// Розсунути чи задвинути плитки «Без тексту», «Стоп-кадр», «Авто», «У План», «Вигляд», «Ефекти», «Екрани».
+    private void setTools(boolean open, boolean animate) {
+        toolsOpen = open;
+        menuBar.setTag(open ? R.drawable.ic_up : R.drawable.ic_down);
+        Ui.setText(menuBar, open ? W.t("Сховати меню") : W.t("Меню"));
+        if (toolsAnim != null) toolsAnim.cancel();
+        android.view.ViewGroup.LayoutParams lp = toolsBox.getLayoutParams();
+        View parent = (View) toolsBox.getParent();
+        int width = parent == null ? 0 : parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
+        if (!animate || width <= 0 || lp == null) {
+            toolsBox.setVisibility(open ? View.VISIBLE : View.GONE);
+            toolsBox.setAlpha(1f);
+            if (lp != null) lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            return;
+        }
+        toolsBox.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int full = toolsBox.getMeasuredHeight();
+        int from = open ? 0 : toolsBox.getHeight();
+        if (open) {
+            lp.height = 0;
+            toolsBox.setVisibility(View.VISIBLE);
+        }
+        toolsAnim = android.animation.ValueAnimator.ofInt(from, open ? full : 0);
+        toolsAnim.setDuration(220);
+        toolsAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        toolsAnim.addUpdateListener(a -> {
+            lp.height = (int) a.getAnimatedValue();
+            toolsBox.setAlpha(full == 0 ? 1f : Math.max(0f, Math.min(1f, (float) lp.height / full)));
+            toolsBox.setLayoutParams(lp);
+        });
+        toolsAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (toolsOpen != open) return;
+                lp.height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+                toolsBox.setAlpha(1f);
+                toolsBox.setVisibility(open ? View.VISIBLE : View.GONE);
+                toolsBox.setLayoutParams(lp);
+            }
+        });
+        toolsAnim.start();
     }
 
     /// Якого роду слайди показує відкритий розділ — «Вигляд» відкривається одразу на ньому.
@@ -553,7 +615,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         // Підпис під карткою: пігулка стану й назва слайда.
         LinearLayout caption = Ui.row(this);
         caption.setGravity(Gravity.CENTER_VERTICAL);
-        caption.setPadding(Ui.dp(2), Ui.dp(4), Ui.dp(2), 0);
+        caption.setPadding(Ui.dp(2), Ui.dp(3), Ui.dp(2), 0);
         caption.addView(pill, Ui.lp(Ui.WRAP, Ui.WRAP, 0));
         title.setMaxLines(1);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -648,7 +710,9 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
 
     /// Передпоказ → зал.
     void show() {
-        if (active != null && active.showOwn()) return;   // титри поверх картинки показуються по-своєму
+        // Титри поверх картинки й «Показати» на вкладці «План» (запуск Плану) показуються по-своєму;
+        // рядок, який сам відкрив План, — звичайним показом.
+        if (!planShowing && active != null && active.showOwn()) return;
         if (source == null || preview == null) {
             Panel p = active;
             Slide s = p == null ? null : p.current();
@@ -660,6 +724,12 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
             source = p;
             preview = s;
         }
+        // Оператор показав не те, що зараз веде План: План віддає керування. Інакше в кінці пісні (чи вірша) стрілка
+        // або автопоказ перескочили б на наступний рядок Плану — і в залі знову були б вірші, що йшли перед піснею.
+        if (planRunning && !planShowing && !drivesPlan(source)) {
+            stopPlan();
+            Ui.toast(this, W.t("План зупинено: показ вручну"));
+        }
         liveSource = source;
         // Свій ефект Плану діє, поки План веде показ; інакше — свій ефект вкладки (фото).
         int effect = planRunning ? Plan.current().effect : -1;
@@ -670,6 +740,17 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         Stage.show(s);
         source.wentLive();
         restartAuto();
+    }
+
+    /// Рядок Плану, що йде в зал зараз (`openPlanItem`), — не ручний показ.
+    private boolean planShowing;
+
+    /// Чи вкладка показує саме той рядок, на якому стоїть План.
+    private boolean drivesPlan(Panel p) {
+        Plan pl = Plan.current();
+        if (p == null || planIndex < 0 || planIndex >= pl.items.size()) return false;
+        Plan.Item now = p.item(), cur = pl.items.get(planIndex);
+        return now != null && now.kind.equals(cur.kind) && now.title.equals(cur.title);
     }
 
     /// «Сховати»: прибрати з зали те, що показано (вкладка титрів ховає титри й зупиняє мікрофон).
@@ -730,8 +811,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     }
 
     void refreshButtons() {
-        if (blackChip == null) return;
-        Ui.toolState(blackChip, W.t("Чорний екран"), Stage.black, Ui.LIVE);
+        if (textChip == null) return;
         Ui.toolState(textChip, W.t("Без тексту"), Stage.noText, Ui.WARN);
         Ui.toolState(freezeChip, W.t("Стоп-кадр"), Stage.frozen, Ui.ACCENT);
         Ui.toolState(autoChip, auto ? W.f("Авто %d с", autoSeconds()) : W.t("Авто"), auto, Ui.GREEN);
@@ -754,7 +834,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         boolean noSound = SoundTap.supported() && SoundTap.wanted() && !SoundTap.running();
         soundHint.setVisibility(noSound ? View.VISIBLE : View.GONE);
         if (noSound) soundHint.setText(Ui.withIcon(this, R.drawable.ic_volume, Ui.WARN, 16,
-            W.t("У NDI й потоці немає звуку: Android не дав дозволу. Торкніться, щоб дозволити.")));
+            W.t("Немає звуку в NDI й потоці — торкніться, щоб дозволити.")));
         // Що зробить «Показати» / «Сховати» на цій вкладці.
         // «Сховати» на вкладці «Титри» ховає титри (і зупиняє мікрофон), на решті — очищає зал.
         hideBtn.setAlpha(Stage.live != null || Stage.captionOn || Media.I.playing() ? 1f : 0.55f);
@@ -934,7 +1014,14 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         source = p;
         preview = p.current();
         if (previewView != null) previewView.set(preview);
-        if (live && preview != null) show();
+        if (live && preview != null) {
+            planShowing = true;
+            try {
+                show();
+            } finally {
+                planShowing = false;
+            }
+        }
         return true;
     }
 
@@ -1026,7 +1113,8 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
                 show();
                 break;
             default:
-                Stage.setBlack(!Stage.black);
+                // B й «.» на клікері — «сховати» (окремої кнопки «Чорний екран» більше немає).
+                hideHall();
                 break;
         }
         return true;
@@ -1046,7 +1134,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
             case "next": stepLive(1); break;
             case "prev": stepLive(-1); break;
             case "show": show(); break;
-            case "black": Stage.setBlack(!Stage.black); break;
+            case "black": hideHall(); break;   // старі сторінки пульта
             case "notext": Stage.setNoText(!Stage.noText); break;
             case "freeze": Stage.setFrozen(!Stage.frozen); break;
             case "clear": clearHall(); break;

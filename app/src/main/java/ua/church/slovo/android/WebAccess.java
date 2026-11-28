@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -77,7 +78,7 @@ final class WebAccess {
         f.box.setPadding(0, 0, 0, 0);
         f.heading(W.t("Що відкривається"));
         f.entry(R.drawable.ic_fullscreen, W.t("Зал") + " — " + byIp + "/", () -> W.t("Те, що бачить зал: слайди з ефектами, фото, відео й YouTube, звук під слайдом, титри, указка й наближення. Дотик чи «OK» на пульті телевізора — на весь екран і зі звуком."), () -> copy(a, byIp + "/"));
-        f.entry(R.drawable.ic_copy, W.t("Пульт") + " — " + byIp + "/remote", () -> W.t("Керувати показом з іншого телефона чи планшета: далі, назад, показати, сховати, чорний екран, указка."), () -> copy(a, byIp + "/remote"));
+        f.entry(R.drawable.ic_copy, W.t("Пульт") + " — " + byIp + "/remote", () -> W.t("Керувати показом з іншого телефона чи планшета: далі, назад, показати, сховати, указка."), () -> copy(a, byIp + "/remote"));
         f.entry(R.drawable.ic_media, W.t("Для програм трансляції"), () -> W.t("OBS: джерело «Браузер» з адресою зали; потоки RTSP, SRT, HLS — у «Виводи» → «Потік H.264»."), null);
         f.note(W.t("Пристрій з браузером має бути в тій самій мережі, що й телефон. Гостьовий Wi-Fi часто не пускає пристрої один до одного. Звук браузер вмикає лише після дотику — так заведено в усіх браузерах."));
         box.addView(f.box);
@@ -98,7 +99,10 @@ final class WebAccess {
         TextView small = Ui.label(a, note, 12.5f, Ui.DIM);
         card.addView(small, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, 3, 0, 0));
         card.setClickable(true);
-        card.setForeground(Ui.pressable(0x00000000, 16));
+        // Передній план у LinearLayout є лише з Android 6 (View.setForeground — API 23; на Android 5 виклик
+        // валив програму, щойно відкривали «Відкрити в браузері»). Там хвиля дотику лягає поверх тла картки.
+        if (Build.VERSION.SDK_INT >= 23) card.setForeground(Ui.pressable(0x00000000, 16));
+        else card.setBackground(Ui.ripple(Ui.round(Ui.CARD, 16), 16));
         card.setOnClickListener(v -> copy(a, url + "/"));
         LinearLayout wrap = Ui.col(a);
         wrap.addView(card, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, 0, 0, 8));

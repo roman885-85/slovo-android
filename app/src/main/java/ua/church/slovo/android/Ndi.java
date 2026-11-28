@@ -457,7 +457,9 @@ final class Ndi implements Stage.Listener, Stage.FocusListener, Media.Listener, 
                 if (dirty || prev != null) {
                     long d0 = android.os.SystemClock.uptimeMillis();
                     android.graphics.Canvas c = null;
-                    if (hardware) {
+                    // Версія названа й тут прямо (у `hardware` вона вже врахована): tools/check-api.py бачить лише
+                    // перевірку, написану в умові, а не сховану в змінну. Поведінка та сама.
+                    if (hardware && Build.VERSION.SDK_INT >= 23) {
                         try {
                             c = surface.lockHardwareCanvas();
                         } catch (Throwable e) {

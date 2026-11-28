@@ -118,6 +118,36 @@ final class Probe {
                     a.deck.probe(arg);
                     wait = 2500;
                     break;
+                case "ytload": {
+                    // ytload:<адреса сторінки>[|<базова адреса>] — для дослідів із YouTube: свою сторінку в шар YouTube
+                    int bar = arg.indexOf('|');
+                    HallLayout.debugLoad(bar < 0 ? arg : arg.substring(0, bar), bar < 0 ? "" : arg.substring(bar + 1));
+                    wait = 8000;
+                    break;
+                }
+                case "deckurl": {
+                    // deckurl:http://10.0.2.2:8000/файл.pptx — завантажити презентацію зі стенда в теку програми й відкрити
+                    // (читати з /sdcard програмі без дозволу не можна).
+                    String url = arg;
+                    new Thread(() -> {
+                        try {
+                            java.io.File f = new java.io.File(a.getCacheDir(), "probe-" + Math.abs(url.hashCode()) + url.substring(url.lastIndexOf('.')));
+                            try (java.io.InputStream in = new java.net.URL(url).openStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                                byte[] buffer = new byte[65536];
+                                int n;
+                                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                            }
+                            a.main.post(() -> {
+                                a.openTab(a.deck);
+                                a.deck.probe(f.getPath());
+                            });
+                        } catch (Exception e) {
+                            Log.i("SlovoProbe", "{\"deckurl\":" + JSONObject.quote(String.valueOf(e)) + "}");
+                        }
+                    }).start();
+                    wait = 5000;
+                    break;
+                }
                 case "receiver": {
                     // receiver:AirPlay,10.0.2.2:7000 — додати приймач і підключитись
                     String[] v = arg.split(",", 2);

@@ -98,7 +98,7 @@ final class ModulesScreen {
                 tab = index;
                 fill();
             });
-            tabs[i].setTextSize(13);
+            Ui.fit(tabs[i], 13);
             tabs[i].setPadding(Ui.dp(4), 0, Ui.dp(4), 0);
             tabRow.addView(tabs[i], Ui.lp(0, Ui.dp(42), 1, 3));
         }

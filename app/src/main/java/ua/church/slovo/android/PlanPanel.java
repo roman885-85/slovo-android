@@ -18,9 +18,9 @@ import java.util.List;
 /// Повтор — по колу або одного рядка; ефект переходу — свій або без нього.
 final class PlanPanel extends Panel {
 
-    private TextView nameBtn, runBtn, repeatBtn, autoBtn, effectBtn, modeBtn;
+    private TextView nameBtn, repeatBtn, autoBtn, effectBtn, modeBtn;
     private ListView list;
-    private LinearLayout empty;
+    private View empty;
     private boolean history;
     private int chosen = -1;
 
@@ -68,16 +68,12 @@ final class PlanPanel extends Panel {
         top.setPadding(Ui.dp(8), Ui.dp(2), Ui.dp(8), Ui.dp(2));
         nameBtn = Ui.button(a, R.drawable.ic_plan, "", Ui.CARD2, this::planMenu);
         nameBtn.setMaxLines(1);
-        runBtn = Ui.primary(a, R.drawable.ic_play, "", () -> {
-            if (a.planRunning) a.stopPlan(); else a.startPlan(Math.max(0, chosen));
-        });
-        runBtn.setTextSize(14.5f);
         modeBtn = Ui.button(a, R.drawable.ic_history, "", Ui.CARD2, () -> {
             history = !history;
             refresh();
         });
-        top.addView(nameBtn, Ui.lp(0, Ui.dp(46), 1.5f, 3));
-        top.addView(runBtn, Ui.lp(0, Ui.dp(46), 1.1f, 3));
+        // Окремої кнопки «Почати» немає: на цій вкладці План запускає звичайна кнопка «Показати», а зупиняє «Сховати».
+        top.addView(nameBtn, Ui.lp(0, Ui.dp(46), 2f, 3));
         top.addView(modeBtn, Ui.lp(0, Ui.dp(46), 1.1f, 3));
         // Правила Плана — рівним рядом плиток, без прокрутки: усі три видно одразу.
         LinearLayout rules = Ui.row(a);
@@ -105,7 +101,7 @@ final class PlanPanel extends Panel {
             return true;
         });
         empty = Ui.empty(a, R.drawable.ic_plan, W.t("План порожній"),
-            W.t("Виберіть вірш, пісню, слайд, картинку чи відео в будь-якому розділі й торкніться «У План» під кнопкою «Показати». Тут складеться порядок служіння."),
+            W.t("Виберіть вірш, пісню, слайд, картинку чи відео в будь-якому розділі й торкніться «У План» під кнопкою «Показати». Тут складеться порядок служіння; коли він готовий, натисніть «Показати» на цій вкладці — показ піде за планом."),
             null, null);
         middle.addView(list, Ui.fill());
         middle.addView(empty, Ui.fill());
@@ -116,14 +112,18 @@ final class PlanPanel extends Panel {
         return root;
     }
 
+    /// «Показати» на вкладці «План» запускає План з вибраного рядка (чи з першого); зупиняє його «Сховати».
+    @Override
+    boolean showOwn() {
+        if (history || Plan.current().items.isEmpty()) return false;
+        a.startPlan(Math.max(0, chosen));
+        return true;
+    }
+
     void refresh() {
         if (nameBtn == null) return;
         Plan p = Plan.current();
         Ui.setText(nameBtn, p.name);
-        Ui.setText(runBtn, a.planRunning ? W.t("Зупинити") : W.t("Почати"));
-        runBtn.setTag(a.planRunning ? R.drawable.ic_stop : R.drawable.ic_play);
-        Ui.setText(runBtn, a.planRunning ? W.t("Зупинити") : W.t("Почати"));
-        runBtn.setBackground(Ui.ripple(a.planRunning ? Ui.round(Ui.LIVE, 16) : Ui.gradient(Ui.ACCENT, Ui.ACCENT2, 16), 16));
         modeBtn.setTag(history ? R.drawable.ic_plan : R.drawable.ic_history);
         Ui.setText(modeBtn, history ? W.t("План") : W.t("Історія"));
         String[] repeats = {W.t("Без повтору"), W.t("По колу"), W.t("Один рядок")};

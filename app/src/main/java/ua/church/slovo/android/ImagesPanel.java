@@ -27,7 +27,7 @@ final class ImagesPanel extends Panel {
     /// Картинку відкрив План одним рядком: стрілки далі ведуть План, а не список картинок.
     private boolean bounded;
     private GridView grid;
-    private LinearLayout empty;
+    private View empty;
     private android.widget.TextView playTool, secTool, effectTool, loopTool;
     private final BaseAdapter adapter = new BaseAdapter() {
         @Override
@@ -119,15 +119,19 @@ final class ImagesPanel extends Panel {
         });
         android.widget.TextView[] tools = {playTool, secTool, effectTool, loopTool};
         for (int i = 0; i < tools.length; i++) show.addView(tools[i], Ui.lp(0, Ui.dp(56), i == 0 ? 1.3f : 1, i == 0 ? 0 : 3, 0, i == tools.length - 1 ? 0 : 3, 0));
+        // Пустий стан лежить лише під рядами кнопок (в одній рамці з сіткою), а не на всьому екрані: інакше
+        // кругла піктограма наїжджала на плитки «Слайд-шоу», «Кожні 8 с».
+        android.widget.FrameLayout middle = new android.widget.FrameLayout(a);
+        middle.addView(grid, Ui.fill());
         root.addView(top);
         root.addView(show);
-        root.addView(grid, Ui.lp(Ui.FILL, 0, 1));
+        root.addView(middle, Ui.lp(Ui.FILL, 0, 1));
         refreshShow();
         empty = Ui.empty(a, R.drawable.ic_image, W.t("Зображень ще немає"),
             W.t("Додайте фото чи картинки з пам'яті пристрою. Список стане слайд-шоу: гортайте стрілками або ввімкніть «Авто»."),
             W.t("Додати зображення"), this::add);
         frame.addView(root, Ui.fill());
-        frame.addView(empty, Ui.fill());
+        middle.addView(empty, Ui.fill());
         empty.setVisibility(uris.isEmpty() ? View.VISIBLE : View.GONE);
         return frame;
     }

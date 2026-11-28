@@ -25,7 +25,7 @@ final class DeckPanel extends Panel {
     private int generation;
     private TextView nameLabel;
     private GridView grid;
-    private LinearLayout empty;
+    private View empty;
     private final LruCache<Integer, Bitmap> thumbs = new LruCache<>(80);
     private final LruCache<Integer, Bitmap> pages = new LruCache<Integer, Bitmap>(64 * 1024 * 1024) {
         @Override
@@ -110,13 +110,16 @@ final class DeckPanel extends Panel {
             boolean again = index == i;
             go(i, again);
         });
+        // Пустий стан — лише під верхнім рядом, не на всьому екрані (інакше наїжджає на кнопку «Відкрити…»).
+        android.widget.FrameLayout middle = new android.widget.FrameLayout(a);
+        middle.addView(grid, Ui.fill());
         root.addView(top);
-        root.addView(grid, Ui.lp(Ui.FILL, 0, 1));
+        root.addView(middle, Ui.lp(Ui.FILL, 0, 1));
         empty = Ui.empty(a, R.drawable.ic_slides, W.t("Презентацію не відкрито"),
             W.t("Відкрийте файл PDF або PowerPoint (.pptx). Сторінки з'являться мініатюрами; гортайте їх стрілками, клікером чи пультом."),
             W.t("Відкрити презентацію"), this::pick);
         frame.addView(root, Ui.fill());
-        frame.addView(empty, Ui.fill());
+        middle.addView(empty, Ui.fill());
         String last = Prefs.s("deckUri", "");
         if (deck == null && !last.isEmpty()) load(last, Prefs.s("deckName", ""), Prefs.i("deckPage", 0), false);
         labels();

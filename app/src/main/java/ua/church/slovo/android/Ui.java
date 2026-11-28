@@ -177,6 +177,18 @@ final class Ui {
         return t;
     }
 
+    /// Підпис кнопки не виходить за її межі: довгий (німецька, великий шрифт телефона) стискається до найменшого
+    /// читабельного кегля, а не обрізається. `maxSp` — кегль, коли підпис вміщається. Android 8+; на старших —
+    /// підпис обрізається з «…». Після цього `setTextSize` на кнопці не діє — міняти кегль лише цим викликом.
+    static void fit(TextView t, float maxSp) {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            t.setAutoSizeTextTypeUniformWithConfiguration(9, (int) maxSp, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        } else {
+            t.setTextSize(maxSp);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+        }
+    }
+
     /// Звичайна кнопка: заокруглена плашка з підписом.
     static TextView button(Context c, String text, int bg, Runnable action) {
         return button(c, 0, text, bg, action);
@@ -192,6 +204,7 @@ final class Ui {
         t.setMinHeight(dp(46));
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
+        fit(t, 14.5f);
         t.setClickable(true);
         t.setFocusable(true);
         if (iconRes != 0) t.setTag(iconRes);
@@ -204,7 +217,7 @@ final class Ui {
     static TextView primary(Context c, int iconRes, String text, Runnable action) {
         TextView t = button(c, iconRes, text, ACCENT, action);
         t.setBackground(ripple(gradient(ACCENT, ACCENT2, 16), 16));
-        t.setTextSize(16);
+        fit(t, 16);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(0xFFFFFFFF);
         setText(t, text);
@@ -219,6 +232,7 @@ final class Ui {
         t.setPadding(dp(13), 0, dp(14), 0);
         t.setMinHeight(dp(38));
         t.setMaxLines(1);
+        fit(t, 13);
         t.setClickable(true);
         t.setFocusable(true);
         if (iconRes != 0) t.setTag(iconRes);
@@ -325,6 +339,7 @@ final class Ui {
         } else {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             e.setSingleLine(true);
+            e.setEllipsize(TextUtils.TruncateAt.END);   // довга підказка закінчується «…», а не обривається на півслові
         }
         return e;
     }
@@ -356,11 +371,16 @@ final class Ui {
         return t;
     }
 
-    /// Порожній стан: великий значок, пояснення й кнопка «що зробити».
-    static LinearLayout empty(Context c, int iconRes, String title, String text, String action, Runnable run) {
+    /// Порожній стан: великий значок, пояснення й кнопка «що зробити». Коли місця мало (телефон, великий шрифт),
+    /// вміст гортається, а не обрізається.
+    static View empty(Context c, int iconRes, String title, String text, String action, Runnable run) {
+        android.widget.ScrollView scroll = new android.widget.ScrollView(c);
+        scroll.setFillViewport(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout box = col(c);
         box.setGravity(Gravity.CENTER);
         box.setPadding(dp(28), dp(24), dp(28), dp(24));
+        scroll.addView(box, new android.widget.FrameLayout.LayoutParams(FILL, WRAP));
         ImageView icon = image(c, iconRes, ACCENT, 34);
         icon.setBackground(round(alpha(ACCENT, 0x26), 36));
         box.addView(icon, lp(dp(72), dp(72), 0));
@@ -378,7 +398,7 @@ final class Ui {
             b.setPadding(dp(22), dp(8), dp(22), dp(8));
             box.addView(b, lp(WRAP, WRAP, 0, 0, 18, 0, 0));
         }
-        return box;
+        return scroll;
     }
 
     static void toast(Context c, String text) {

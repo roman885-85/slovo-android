@@ -133,7 +133,7 @@ final class StyleEditor {
         color(a, form, W.t("Колір тла знизу"), () -> st.bgBottom, v -> st.bgBottom = v, chosen);
         form.note(W.t("Однакові кольори — суцільне тло; різні — плавний перехід згори вниз."));
         form.note(empty
-            ? W.t("Це бачить зал, коли нічого не показано: на початку, після «Сховати», між пунктами Плану. Зручно поставити логотип церкви чи спокійну картинку. Кнопка «Чорний екран» однаково дає справжній чорний.")
+            ? W.t("Це бачить зал, коли нічого не показано: на початку, після «Сховати», між пунктами Плану. Зручно поставити логотип церкви чи спокійну картинку.")
             : W.t("Картинка лягає під текст на весь екран; затемнення — щоб текст читався. Свої картинки — «З файла на пристрої», готові — модуль «Фони» з GitHub."));
         if (empty) {
             form.button(W.t("Чорне тло, як раніше"), Ui.CARD2, () -> {
@@ -170,9 +170,9 @@ final class StyleEditor {
     private static Slide sampleSlide(int kind) {
         switch (kind) {
             case Style.BIBLE:
-                return Slide.text(kind, W.t("Івана 3:16"), W.t("Так бо полюбив Бог світ, що Сина свого єдинородного дав, щоб кожен, віруючий в Него, не погиб, а мав життє вічнє."), "UA_Kulish");
+                return Slide.text(kind, W.t("Івана 3:16"), W.t("Так бо полюбив Бог світ, що Сина свого єдинородного дав, щоб кожен, віруючий в Него, не погиб, а мав життє вічнє."), "");
             case Style.SONG:
-                return Slide.text(kind, W.t("12. Великий Бог"), W.t("Великий Бог! Коли на світ погляну,\nНа все, що Ти створив Своїм слівцем"), W.t("Куплет 1"));
+                return Slide.text(kind, "", W.t("Великий Бог! Коли на світ погляну,\nНа все, що Ти створив Своїм слівцем"), W.t("Куплет 1"));
             case Style.CAPTION:
                 return Slide.text(kind, "", W.t("Так звучать субтитри з мовлення: слова з'являються на екрані одразу, щойно їх сказано."), "");
             default:
@@ -468,7 +468,7 @@ final class StyleEditor {
         form.row(R.drawable.ic_close, W.t("Ефект закриття"), StyleEditor::closeEffectName, () -> pickCloseEffect(a, form::refresh));
         form.row(R.drawable.ic_timer, W.t("Тривалість закриття"), () -> Prefs.i("effectCloseMs", HallView.DEFAULT_CLOSE_MS) + " " + W.t("мс"), () -> pickMs(a, W.t("Тривалість закриття, мс"), "effectCloseMs", form::refresh));
         form.toggle(R.drawable.ic_audio, W.t("Плавний початок і кінець звуку"), "mediaFade", true, null);
-        form.note(W.t("Перехід — як один слайд змінює інший. Закриття — як зал порожніє після «Сховати» чи «Чорний екран». Свій ефект можна дати фото й кожному рядку Плану."));
+        form.note(W.t("Перехід — як один слайд змінює інший. Закриття — як зал порожніє після «Сховати». Свій ефект можна дати фото й кожному рядку Плану."));
         Ui.sheet(a, W.t("Ефекти"), form.scroll());
     }
 
@@ -491,7 +491,7 @@ final class StyleEditor {
                 kind[0] = index;
                 fill[0].run();
             });
-            tabBtns[k].setTextSize(13.5f);
+            Ui.fit(tabBtns[k], 13.5f);
             tabBtns[k].setPadding(0, 0, 0, 0);
             tabBtns[k].setMaxLines(1);
             tabs.addView(tabBtns[k], Ui.lp(0, Ui.dp(42), 1, 3));

@@ -114,7 +114,7 @@ final class WebPages {
             + "</style></head><body><div id=\"w\"><img id=\"i\"><div id=\"t\"></div>"
             + "<div class=\"r\"><button onclick=\"go('prev')\">&#9664;</button><button class=\"g\" onclick=\"go('show')\">"
             + W.t("Показати") + "</button><button onclick=\"go('next')\">&#9654;</button></div>"
-            + "<div class=\"r\"><button onclick=\"go('black')\">" + W.t("Чорний екран") + "</button><button onclick=\"go('notext')\">"
+            + "<div class=\"r\"><button onclick=\"go('notext')\">"
             + W.t("Без тексту") + "</button><button onclick=\"go('hide')\">" + W.t("Сховати") + "</button>"
             + "<button onclick=\"go('zoom&z=1')\">&#8634;</button></div>"
             + "<div class=\"r\"><button onclick=\"go('planprev')\">&#9198; " + W.t("План") + "</button><button onclick=\"go('playpause')\">&#9199;</button>"
@@ -143,9 +143,10 @@ final class WebPages {
 
     /// Обгортка вбудованого програвача YouTube для шару зали в самій програмі.
     ///
-    /// YouTube приймає таку сторінку лише зі справжньої адреси з однаковим
-    /// `origin` (сторінка «з рядка» дає помилки 152/153) — тому її віддає наш
-    /// сервер зі свого 127.0.0.1. Перевірено у «Слові» для комп'ютера.
+    /// YouTube приймає таку сторінку лише зі справжньою адресою (`origin`: сторінка без адреси дає помилки 152/153).
+    /// У шарі зали вона вантажиться з базовою адресою `https://<пакет програми>` (`loadDataWithBaseURL`) — з
+    /// `http://127.0.0.1` багато роликів (великі лейбли) відмовляли помилкою 150. `/yt` на сервері лишився для
+    /// перевірок і старих клієнтів.
     static String youtube(String id, boolean autoplay, int from) {
         return "<!doctype html><html><head><meta charset=\"utf-8\"><title>YouTube</title>"
             + "<style>html,body{margin:0;background:#000;height:100%;overflow:hidden}"

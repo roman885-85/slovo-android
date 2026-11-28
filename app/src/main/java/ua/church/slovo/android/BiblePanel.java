@@ -42,7 +42,7 @@ final class BiblePanel extends Panel {
     private boolean bounded;
 
     private TextView moduleBtn, bookBtn, chapterBtn;
-    private EditText address;
+    private EditText wordsBox;
     private ListView list;
     private final Ui.Rows<Library.Verse> rows = new Ui.Rows<Library.Verse>() {
         @Override
@@ -87,15 +87,19 @@ final class BiblePanel extends Panel {
         path.addView(Ui.iconButton(a, R.drawable.ic_right, Ui.CARD2, () -> moveChapter(1)), Ui.lp(Ui.dp(40), Ui.dp(46), 0, 3));
         LinearLayout find = Ui.row(a);
         find.setPadding(Ui.dp(8), 0, Ui.dp(8), Ui.dp(2));
-        address = Ui.search(a, W.t("Адреса: Ів 3:16"));
-        address.setImeOptions(EditorInfo.IME_ACTION_GO);
-        address.setOnEditorActionListener((v, action, e) -> {
-            go(address.getText().toString());
-            Ui.hideKeyboard(address);
+        // Пошук у Біблії — один: за словами (адресу «Ів 3:16» вводити не треба: книга й розділ вибираються зверху).
+        wordsBox = Ui.search(a, W.t("Пошук слів у перекладі"));
+        wordsBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        wordsBox.setOnEditorActionListener((v, action, e) -> {
+            search(wordsBox.getText().toString());
+            Ui.hideKeyboard(wordsBox);
             return true;
         });
-        find.addView(address, Ui.lp(0, Ui.dp(46), 1, 3));
-        find.addView(Ui.button(a, R.drawable.ic_text, W.t("Слова"), Ui.CARD2, this::search), Ui.lp(Ui.WRAP, Ui.dp(46), 0, 3));
+        find.addView(wordsBox, Ui.lp(0, Ui.dp(46), 1, 3));
+        find.addView(Ui.button(a, R.drawable.ic_search, W.t("Знайти"), Ui.CARD2, () -> {
+            search(wordsBox.getText().toString());
+            Ui.hideKeyboard(wordsBox);
+        }), Ui.lp(Ui.WRAP, Ui.dp(46), 0, 3));
         list = Ui.list(a, rows);
         list.setOnItemClickListener((p, v, position, id) -> {
             boolean again = from == position && to == position;
@@ -217,7 +221,8 @@ final class BiblePanel extends Panel {
     @Override
     Slide current() {
         if (module == null || from < 0 || pages.isEmpty()) return null;
-        String footer = shortName(module) + (pages.size() > 1 ? "   " + (page + 1) + "/" + pages.size() : "");
+        // Назви перекладу в залі немає: лише адреса вірша (і «2/3», коли вірш не вмістився в один слайд).
+        String footer = pages.size() > 1 ? (page + 1) + "/" + pages.size() : "";
         return Slide.text(Style.BIBLE, reference(), pages.get(page), footer);
     }
 
@@ -520,21 +525,18 @@ final class BiblePanel extends Panel {
         return starts;
     }
 
-    private void search() {
-        if (module == null) return;
-        Ui.prompt(a, W.t("Пошук словами в перекладі"), Prefs.s("bibleQuery", ""), false, query -> {
-            if (query.trim().isEmpty()) return;
-            Prefs.put("bibleQuery", query.trim());
-            a.status(W.t("Шукаю…"));
-            String id = module.id;
-            new Thread(() -> {
-                List<Modules.Hit> hits = Modules.searchVerses(id, query, 300);
-                a.main.post(() -> {
-                    a.status("");
-                    showHits(hits, query);
-                });
-            }).start();
-        });
+    private void search(String raw) {
+        String query = raw == null ? "" : raw.trim();
+        if (module == null || query.isEmpty()) return;
+        a.status(W.t("Шукаю…"));
+        String id = module.id;
+        new Thread(() -> {
+            List<Modules.Hit> hits = Modules.searchVerses(id, query, 300);
+            a.main.post(() -> {
+                a.status("");
+                showHits(hits, query);
+            });
+        }).start();
     }
 
     private void showHits(List<Modules.Hit> hits, String query) {

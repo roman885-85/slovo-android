@@ -1,5 +1,33 @@
 # Зміни · Changelog
 
+## 1.0.1 — правки після першого випуску · fixes after the first release
+
+**Українська**
+
+- Прибрано кнопку «Чорний екран» (повторювала «Сховати»); клавіша B / «.» на клікері тепер ховає.
+- У залі немає назви пісні й назви перекладу Біблії (лишається адреса вірша й підпис «Куплет 1»).
+- Біблія: один пошук — за словами (поле з кнопкою «Знайти»); пошук за адресою/книгою прибрано.
+- План: кнопку «Почати» прибрано — на вкладці «План» її дію виконує «Показати» (зупиняє «Сховати»). Ручний показ іншого під час Плану віддає керування: після кінця пісні стрілка вже не перескакує на вірші з Плану.
+- Головний екран: плитки «Без тексту», «Стоп-кадр», «Авто», «У План», «Вигляд», «Ефекти», «Екрани» сховані за довгою вузькою кнопкою «Меню» (розсувається й задвигається назад — «Сховати меню»); шапка, рядок «Показати» й нижня смуга розділів нижчі — усе вміщається без зменшення масштабу до 70–80 %.
+- Пусті екрани (Фото, Слайди): круглий значок більше не наїжджає на кнопки; на малому екрані вміст гортається.
+- YouTube: ролики, яким програвач у залі відповідав помилкою 150 («власник заборонив показ поза YouTube», хоча вбудовувати їх можна, — Linkin Park, Rick Astley), тепер грають: сторінка програвача йде з https-адресою програми. Якщо власник справді заборонив, дотик до помилки відкриває ролик у самому YouTube.
+- Написи на кнопках (екран «Модулі», довгі мови, великий шрифт телефона) стискаються, а не виходять за межі.
+- Презентації PowerPoint: слайди з 3D-моделями, ефектами й іншим, що PowerPoint кладе в `mc:AlternateContent`, більше не виходять порожніми; ролик без афіші — темна плашка зі знаком «грати»; одна нечитабельна фігура не губить слайд.
+
+Відомі обмеження: у презентаціях PowerPoint не малюються таблиці, діаграми й SmartArt; сама анімація й відео з презентації не відтворюються (слайд видно як на початку показу). У сторінці зали, відкритій в іншому браузері, ролики YouTube з обмеженням вбудовування можуть давати помилку 150. Перевірено на емуляторі Android; повний прогін перевірки виводів на цій збірці не завершено.
+
+**English**
+
+- Removed the “Black screen” button (it duplicated “Hide”); B / “.” on a presenter clicker now hides.
+- The hall no longer shows the song title or the Bible translation name (only the verse address and the “Verse 1” label).
+- Bible: one search — by words.
+- Plan: no separate “Start” button — “Show” on the Plan tab starts it, “Hide” stops it. Showing something else by hand during a Plan hands control back, so the next press no longer jumps to the Plan's next verses after a song ends.
+- Main screen: the tiles (No text, Freeze, Auto, To Plan, Look, Effects, Screens) are folded behind a long narrow “Menu” button that slides them out and back; header, “Show” row and the section bar are lower, so everything fits at 100 % interface scale.
+- Empty screens (Photos, Slides) no longer overlap the button rows; button labels shrink instead of being cut off (Modules screen, long languages, large phone fonts).
+- YouTube: videos that the in-hall player rejected with error 150 although embedding is allowed (e.g. major-label music) now play — the player page is loaded with the app's https origin. If an owner really forbids embedding, tapping the error opens the video in YouTube.
+- PowerPoint: slides with 3D models, morph and other content that PowerPoint stores under `mc:AlternateContent` are no longer blank (the fallback picture is shown); a video without a poster is drawn as a dark plate with a play mark; one unreadable shape no longer drops the slide.
+- Known limits: tables, charts and SmartArt are not drawn; animation and video inside a presentation do not play.
+
 ## 1.0.0 — перший відкритий випуск · first public release
 
 **Українська**

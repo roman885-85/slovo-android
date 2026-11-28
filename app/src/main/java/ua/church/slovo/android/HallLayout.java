@@ -275,9 +275,12 @@ final class HallLayout extends FrameLayout implements Stage.Listener, Stage.Focu
             web.setVisibility(VISIBLE);
             if (!s.youtube.equals(webVideo)) {
                 webVideo = s.youtube;
-                int port = Server.port();
                 int from = (int) Media.I.ytStart;
-                web.loadUrl("http://127.0.0.1:" + port + "/yt?v=" + s.youtube + "&autoplay=1&t=" + from);
+                // Сторінка-обгортка йде з https-адресою програми (як «Referer» програми, якого вимагає YouTube),
+                // а не з http://127.0.0.1: з тієї YouTube відмовляв багатьом роликам помилкою 150 («власник заборонив
+                // показ поза YouTube»), хоча вбудовувати їх можна (Linkin Park, Rick Astley — 28.11.2026).
+                web.loadDataWithBaseURL("https://" + getContext().getPackageName(), WebPages.youtube(s.youtube, true, from),
+                    "text/html", "utf-8", null);
             }
         } else if (web != null) {
             if (!webVideo.isEmpty()) {
@@ -442,6 +445,25 @@ final class HallLayout extends FrameLayout implements Stage.Listener, Stage.Focu
         }
         web.setVisibility(GONE);
         box.addView(web, video == null ? 0 : 1, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    /// Для перевірок: завантажити в шар YouTube головного виводу іншу сторінку (з `base` — як сторінку цього походження).
+    static void debugLoad(String url, String base) {
+        HallLayout h = primary;
+        if (h == null || h.web == null) return;
+        if (base == null || base.isEmpty()) {
+            h.web.loadUrl(url);
+            return;
+        }
+        new Thread(() -> {
+            try (java.io.InputStream in = new java.net.URL(url).openStream(); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[16384];
+                int n;
+                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                String html = out.toString("UTF-8");
+                h.post(() -> h.web.loadDataWithBaseURL(base, html, "text/html", "utf-8", null));
+            } catch (Exception ignored) { }
+        }).start();
     }
 
     /// Команда програвачу YouTube головного виводу: «player.pauseVideo()» тощо.

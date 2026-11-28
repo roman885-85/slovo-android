@@ -82,7 +82,7 @@ final class LicenseScreen {
                     scroll.scrollTo(0, 0);
                     paint[0].run();
                 });
-                buttons[i].setTextSize(13);
+                Ui.fit(buttons[i], 13);
                 buttons[i].setPadding(0, 0, 0, 0);
                 langs.addView(buttons[i], Ui.lp(0, Ui.dp(40), 1, 3));
             }

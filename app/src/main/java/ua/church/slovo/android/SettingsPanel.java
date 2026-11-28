@@ -128,14 +128,14 @@ final class SettingsPanel extends Panel {
         f.swatch(R.drawable.ic_black, W.t("Тло порожнього екрана"), Style::blank,
             () -> StyleEditor.openBackground(a, StyleEditor.BLANK_SCREEN, W.t("Тло порожнього екрана"), pages::refresh));
         f.tag("фон логотип заставка пустой background logo");
-        f.note(W.t("Тло — колір, перехід двох кольорів або картинка: своя з пристрою чи з модуля «Фони» (GitHub). Порожній екран — що бачить зал, коли нічого не показано, наприклад логотип церкви; кнопка «Чорний екран» завжди дає чорний."));
+        f.note(W.t("Тло — колір, перехід двох кольорів або картинка: своя з пристрою чи з модуля «Фони» (GitHub). Порожній екран — що бачить зал, коли нічого не показано, наприклад логотип церкви."));
 
         f.heading(W.t("Перехід між слайдами"));
         f.row(R.drawable.ic_effects, W.t("Ефект переходу"), () -> W.t(HallView.NAMES[Math.min(Prefs.i("effect", HallView.FADE), HallView.NAMES.length - 1)]), () -> StyleEditor.pickEffect(a, pages::refresh));
         f.row(R.drawable.ic_timer, W.t("Тривалість ефекту"), () -> Prefs.i("effectMs", HallView.DEFAULT_MS) + " " + W.t("мс"), () -> StyleEditor.pickMs(a, W.t("Тривалість ефекту, мс"), "effectMs", pages::refresh));
         f.row(R.drawable.ic_close, W.t("Ефект закриття"), StyleEditor::closeEffectName, () -> StyleEditor.pickCloseEffect(a, pages::refresh));
         f.row(R.drawable.ic_timer, W.t("Тривалість закриття"), () -> Prefs.i("effectCloseMs", HallView.DEFAULT_CLOSE_MS) + " " + W.t("мс"), () -> StyleEditor.pickMs(a, W.t("Тривалість закриття, мс"), "effectCloseMs", pages::refresh));
-        f.note(W.t("Перехід — як один слайд змінює інший. Закриття — як зал порожніє після «Сховати» чи «Чорний екран». Ефекти не залежать від того, чи вимкнено анімації в самому телефоні. Свій ефект можна дати фото (у вкладці «Зображення») і кожному рядку Плану."));
+        f.note(W.t("Перехід — як один слайд змінює інший. Закриття — як зал порожніє після «Сховати». Ефекти не залежать від того, чи вимкнено анімації в самому телефоні. Свій ефект можна дати фото (у вкладці «Зображення») і кожному рядку Плану."));
     }
 
     private void control(Form f) {
@@ -143,7 +143,7 @@ final class SettingsPanel extends Panel {
         f.toggle(R.drawable.ic_play, W.t("Показувати одним дотиком"), "oneTap", false, null);
         f.note(W.t("Вимкнено: перший дотик — у передпоказ, другий або «Показати» — у зал. Увімкнено: дотик одразу показує в залі."));
         f.toggle(R.drawable.ic_volume, W.t("Гортати клавішами гучності"), "volumeKeys", true, null);
-        f.note(W.t("Клавіші гучності телефона гортають слайди — зручно тримати пристрій у руці й не дивитись на екран. Поки грає відео чи звук, вони міняють гучність. Працюють також клікер для презентацій і клавіатура: PageDown / PageUp — далі й назад, F5 — показати, B — чорний екран."));
+        f.note(W.t("Клавіші гучності телефона гортають слайди — зручно тримати пристрій у руці й не дивитись на екран. Поки грає відео чи звук, вони міняють гучність. Працюють також клікер для презентацій і клавіатура: PageDown / PageUp — далі й назад, F5 — показати, B — сховати."));
 
         f.heading(W.t("Указка й наближення"));
         f.row(R.drawable.ic_freeze, W.t("Розмір указки"), () -> new String[] {"", W.t("мала"), W.t("середня"), W.t("велика")}[Prefs.i("pointerSize", 2)], () ->

@@ -35,7 +35,8 @@ final class SongsPanel extends Panel {
     private TextView moduleBtn, songTitle;
     private EditText query;
     private ListView songList, partList;
-    private LinearLayout partBox, empty;
+    private LinearLayout partBox;
+    private View empty;
 
     private final Ui.Rows<Library.Song> songRows = new Ui.Rows<Library.Song>() {
         @Override
@@ -229,7 +230,8 @@ final class SongsPanel extends Panel {
         part = index;
         page = 0;
         pages = new ArrayList<>();
-        if (index >= 0 && index < parts.size()) pages = Render.pages(clean(parts.get(index).text), heading(), Style.SONG);
+        // Назви пісні в залі немає (лише «Куплет 1», «Приспів»), тож місце під заголовок не резервуємо.
+        if (index >= 0 && index < parts.size()) pages = Render.pages(clean(parts.get(index).text), "", Style.SONG);
         partRows.select(index);
         if (partList != null && index >= 0) partList.smoothScrollToPosition(index);
     }
@@ -240,7 +242,8 @@ final class SongsPanel extends Panel {
     Slide current() {
         if (song == null || part < 0 || pages.isEmpty()) return null;
         String footer = partNames.get(part) + (pages.size() > 1 ? " " + (page + 1) + "/" + pages.size() : "");
-        Slide s = Slide.text(Style.SONG, heading(), pages.get(page), footer);
+        // Назву пісні зал не бачить: вона лише в назві слайда (Історія, План, передпоказ під картинкою).
+        Slide s = Slide.text(Style.SONG, "", pages.get(page), footer);
         s.label = heading();
         return s;
     }

@@ -111,6 +111,8 @@ final class Pptx extends Deck {
         String anchor = "top";
         float fontScale = 1f;
         boolean shrinks;
+        /// Вставлений ролик: без кадра-афіші малюємо темну плашку зі знаком «грати», як PowerPoint.
+        boolean video;
         Shadow shadow, textShadow;
     }
 
@@ -198,7 +200,16 @@ final class Pptx extends Deck {
         Canvas c = new Canvas(bitmap);
         c.drawColor(Color.WHITE);
         fill(c, slide.background, new RectF(0, 0, w, h), RECT, h, null);
-        for (Shape shape : slide.shapes) draw(c, shape, w, h);
+        for (Shape shape : slide.shapes) {
+            // Одна фігура, що не намалювалась, не губить решту слайда.
+            int mark = c.save();
+            try {
+                draw(c, shape, w, h);
+            } catch (Throwable ignored) {
+            } finally {
+                c.restoreToCount(mark);
+            }
+        }
         return bitmap;
     }
 
@@ -224,6 +235,7 @@ final class Pptx extends Deck {
         } else {
             fill(c, s.fill, r, s.outline, h, s.shadow);
         }
+        if (s.video && (s.fill.kind != FILL_PICTURE || picture(s.fill.part) == null)) videoPlate(c, r);
         if (s.strokeColor != null && s.strokeWidth > 0) {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setStyle(Paint.Style.STROKE);
@@ -234,6 +246,21 @@ final class Pptx extends Deck {
         if (s.flipH || s.flipV) c.scale(s.flipH ? -1 : 1, s.flipV ? -1 : 1, r.centerX(), r.centerY());   // текст не віддзеркалюється
         text(c, s, r, w, h);
         c.restore();
+    }
+
+    /// Ролик без афіші: темна плашка й знак «грати» посередині.
+    private static void videoPlate(Canvas c, RectF r) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFF1B1B1B);
+        c.drawRect(r, p);
+        float size = Math.min(r.width(), r.height()) * 0.28f, cx = r.centerX(), cy = r.centerY();
+        android.graphics.Path triangle = new android.graphics.Path();
+        triangle.moveTo(cx - size * 0.35f, cy - size * 0.5f);
+        triangle.lineTo(cx - size * 0.35f, cy + size * 0.5f);
+        triangle.lineTo(cx + size * 0.55f, cy);
+        triangle.close();
+        p.setColor(0xFFFFFFFF);
+        c.drawPath(triangle, p);
     }
 
     private static void outline(Canvas c, RectF r, int outline, Paint p) {
@@ -443,7 +470,10 @@ final class Pptx extends Deck {
             if (named != null && "1".equals(attr(named, "hidden"))) continue;
             if (decorationsOnly && !local.equals("grpSp") && placeholder(element) != null) continue;
             if (local.equals("sp") || local.equals("pic") || local.equals("cxnSp")) {
-                Shape shape = readShape(element, part, layout, master);
+                Shape shape = null;
+                try {
+                    shape = readShape(element, part, layout, master);
+                } catch (Throwable ignored) { }
                 if (shape == null) continue;
                 if (group != null) {
                     double[] moved = group.apply(shape.frame.left * canvasW, shape.frame.top * canvasH, shape.frame.width() * canvasW, shape.frame.height() * canvasH);
@@ -470,6 +500,19 @@ final class Pptx extends Deck {
                     inner.placedH = placed[3];
                 }
                 collect(element, shapes, part, layout, master, inner, decorationsOnly);
+            } else if (local.equals("AlternateContent")) {
+                // PowerPoint кладе в mc:AlternateContent усе, чого не знають старіші читачі: 3D-моделі, ролики й звук із ефектами,
+                // morph, масштаб слайда. До кожного такого вибору є запасний варіант (mc:Fallback) — зазвичай картинка-знімок,
+                // — без нього береться mc:Choice. Раніше такі слайди виходили порожніми.
+                int before = shapes.size();
+                Element fallback = child(element, "Fallback");
+                if (fallback != null) collect(fallback, shapes, part, layout, master, group, decorationsOnly);
+                if (shapes.size() == before) {
+                    for (Element choice : children(element, "Choice")) {
+                        collect(choice, shapes, part, layout, master, group, decorationsOnly);
+                        if (shapes.size() > before) break;
+                    }
+                }
             }
         }
     }
@@ -523,6 +566,8 @@ final class Pptx extends Deck {
             s.cropR = (float) (number(attr(source, "r"), 0) / 100000.0);
             s.cropB = (float) (number(attr(source, "b"), 0) / 100000.0);
         }
+
+        s.video = desc(element, "videoFile") != null || desc(element, "quickTimeFile") != null;
 
         Element body = desc(element, "bodyPr");
         String anchor = attr(body, "anchor");
