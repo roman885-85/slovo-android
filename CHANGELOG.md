@@ -1,5 +1,25 @@
 # Зміни · Changelog
 
+## 1.0.6 — RTSP по UDP · RTSP over UDP
+
+**Українська**
+
+- **RTSP по UDP — типово дозволено:** VLC, OBS, vMix і ffmpeg самі вибирають UDP (найменша затримка) чи TCP. Якщо брандмауер
+  комп'ютера не пускає UDP (буває у Windows), VLC за 10 с, а OBS і vMix трохи згодом самі переходять на TCP.
+- У «Виводи» → «Потік H.264» — справжній перемикач **«RTSP по UDP — менша затримка»** (вимкнено — лише TCP); перемикання
+  не перезапускає потік — ті, хто вже дивиться, не відключаються.
+
+Перевірено збіркою; на телефоні — перевіряється після встановлення.
+
+**English**
+
+- **RTSP over UDP is now allowed by default:** VLC, OBS, vMix and ffmpeg choose UDP (lowest latency) or TCP themselves. If the
+  computer’s firewall blocks UDP (happens on Windows), VLC switches to TCP after 10 s, OBS and vMix a little later.
+- Outputs → H.264 stream has a real **“RTSP over UDP — lower latency”** switch (off — TCP only); switching does not restart
+  the stream, so current viewers stay connected.
+
+Build-checked; to be verified on the phone after installation.
+
 ## 1.0.5 — правила показу з презентації, «Вручну», плавні ефекти · Slide-show settings, “Manual”, smooth effects
 
 **Українська**

@@ -96,6 +96,11 @@ final class RtspServer {
         return n;
     }
 
+    /// RTSP по UDP (найменша затримка) — типово так (власник 29.11: «rtsp заработал, добавь udp»). Брандмауер
+    /// комп'ютера може не пускати вхідних пакетів UDP (Windows — часто): тоді VLC за 10 с, а ffmpeg (OBS, vMix) за
+    /// своїм тайм-аутом самі перепитують через TCP. Вимкнути — «Виводи» → «Потік H.264» → «RTSP по UDP».
+    static boolean udpAllowed() { return Prefs.b("rtspUdp", true); }
+
     void start() {
         try {
             server = new ServerSocket();
@@ -525,7 +530,7 @@ final class RtspServer {
                         }
                         extra.append("Transport: RTP/AVP/TCP;unicast;interleaved=").append(rtp).append('-').append(rtcp)
                             .append(";ssrc=").append(String.format("%08X", source)).append("\r\n");
-                    } else if (ports.find() && Prefs.b("rtspUdp", false)) {
+                    } else if (ports.find() && udpAllowed()) {
                         tcp = false;
                         address = socket.getInetAddress();
                         int rtp = Integer.parseInt(ports.group(1));
@@ -541,9 +546,8 @@ final class RtspServer {
                             .append(";server_port=").append(rtpUdp.getLocalPort()).append('-').append(rtcpUdp.getLocalPort())
                             .append(";ssrc=").append(String.format("%08X", source)).append("\r\n");
                     } else {
-                        // Unsupported Transport. Типово — лише TCP: по UDP картинка не доходить, коли брандмауер
-                        // комп'ютера не пускає вхідних пакетів (Windows — майже завжди); на цю відповідь VLC, OBS,
-                        // vMix і ffmpeg самі перепитують через TCP. Багатоадресну розсилку не даємо — Wi-Fi її не любить.
+                        // Unsupported Transport: UDP вимкнено в налаштуваннях — на цю відповідь VLC, OBS, vMix і ffmpeg
+                        // самі перепитують через TCP. Багатоадресну розсилку не даємо — Wi-Fi її не любить.
                         code = 461;
                     }
                     extra.append("Session: ").append(session).append(";timeout=60\r\n");

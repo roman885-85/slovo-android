@@ -39,7 +39,7 @@ final class Report {
         LiveStream l = LiveStream.current();
         b.append("Потік H.264: ").append(l == null ? "вимкнено" : l.width + "×" + l.height + " " + l.fps + " к/с, межа " + l.kbps + " кбіт/с, зараз "
             + l.kbpsNow() + "; кодер " + l.encoder() + "; затримка кодера (сер./найб.) " + l.encoderLag() + " мс; відеокарта чекала (кодер/NDI) " + Program.waits() + " мс; RTSP " + l.rtspClients()
-            + ", SRT " + l.srtClients() + ", HTTP " + l.httpClients() + "; RTSP по UDP: " + (Prefs.b("rtspUdp", false) ? "так" : "ні (лише TCP)")
+            + ", SRT " + l.srtClients() + ", HTTP " + l.httpClients() + "; RTSP по UDP: " + (RtspServer.udpAllowed() ? "так" : "ні (лише TCP)")
             + (l.problems().isEmpty() ? "" : "; проблеми: " + l.problems()) + "; звук: " + l.soundState()).append('\n');
         b.append("Звук програми: ").append(SoundTap.state()).append('\n');
         b.append("Приймачі: режим ").append(Outputs.mode()).append("; ").append(Outputs.summary()).append('\n');
