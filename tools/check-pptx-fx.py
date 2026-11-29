@@ -7,11 +7,22 @@
   2. показ у залі: крок «з'являється» й «влітає» йдуть кадрами, перехід на слайд 2 і morph на слайд 3 — кадрами;
      звук слайда 4 грає сам і зупиняється, коли зал забирають; ролик слайда 5 іде кадрами, зелений канал росте;
      «назад» знімає крок; з вимкненими «Ефектами» кадрів анімації немає;
-  3. справжній файл (якщо є): «3D animation example.pptx» сам проходить усі п'ять слайдів із morph, звук mp3 грає.
+  3. справжній файл (якщо є): «3D animation example.pptx» сам проходить усі п'ять слайдів із morph, звук mp3 грає;
+  4. швидкі кадри в залі (29.11, як на Mac): крок анімації — не менше восьми кадрів за 0,5 с, проміжні кадри не
+     пересобирають виводи (PptxCheck, fxcheck:hall:…); кадр плану = точному, morph-план ≈ старому, кадр плану < 33 мс —
+     у самоперевірці (п. 1);
+  5. правила показу з файла (tools/make-rules-pptx.py: 4 слайди з часом показу, другий схований, «по колу»): у залі
+     [1, 3, 4, 1], підпис «далі само через», «Вручну» — [1] і таймера немає, «Далі» вручну → 3, без ефектів — [1, 3, …]
+     (PptxCheck, fxcheck:rules:…);
+  6. заміри (довідково, не перевірка): старий шлях (увесь слайд щокадру) проти плану на кадрі 1920 — пробний файл і
+     «Bold Text and Color Morph Product Launch Presentation.pptx» із Завантажень, якщо він є (PptxCheck, fxcheck:bench:…).
 Кадри анімації зберігаються мініатюрами й складаються в аркуш — його можна подивитись очима.
 
     tools/check-pptx-fx.py [тека звіту] [шлях до 3D animation example.pptx]
-Змінні: ANDROID_SERIAL — який емулятор (за замовчуванням емулятор, що один на зв'язку).
+Змінні: ANDROID_SERIAL — який емулятор (за замовчуванням емулятор, що один на зв'язку); SLOVO_PROBE_PORT — порт місцевого
+сервера (типово 8777); SLOVO_RULES_MS — час слайда пробного файла правил (за умовчанням 1000 мс: на Mac 400, але
+емулятор під навантаженням не встигає показати слайд за 0,4 с); SLOVO_BENCH — шлях до файла для замірів,
+SLOVO_BENCH_SLIDES — які слайди (через кому).
 """
 import json
 import os
@@ -25,12 +36,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ADB = os.path.expanduser("~/Library/Android/sdk/platform-tools/adb")
 OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="slovo-fx-")
 EXAMPLE = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/Downloads/3DPowerPoint-master/3D animation example.pptx")
+BENCH = os.environ.get("SLOVO_BENCH", os.path.expanduser("~/Downloads/Bold Text and Color Morph Product Launch Presentation.pptx"))
+BENCH_SLIDES = os.environ.get("SLOVO_BENCH_SLIDES", "2,5,6,10,16")
+RULES_MS = int(os.environ.get("SLOVO_RULES_MS", "1000"))
+bench_lines = []
 os.makedirs(OUT, exist_ok=True)
 FILES = "/sdcard/Android/data/ua.church.slovo.android/files"
 results = []
 
 
-PORT = 8777
+PORT = int(os.environ.get("SLOVO_PROBE_PORT", "8777"))
 CACHE = "/data/user/0/ua.church.slovo.android/cache"
 
 
@@ -93,6 +108,26 @@ def watch(lines):
     return last(lines, "fxwatch").get("fxwatch", {})
 
 
+def checked(lines, finished):
+    """Рядки самоперевірки PptxCheck — у підсумок; не дійшла до кінця — окремий провал."""
+    for item in lines:
+        if "fxcheck" in item:
+            record(item["fxcheck"], item["ok"], item["detail"])
+    if not last(lines, "fxcheckDone"):
+        record(finished, False, "кінця не дочекались")
+
+
+def bench(lines_for, name):
+    log("  %s:" % name)
+    for item in lines_for:
+        if "fxbench" in item:
+            line = "%s — %s" % (item["fxbench"], item["detail"])
+            bench_lines.append("%s: %s" % (name, line))
+            log("    " + line)
+    if not last(lines_for, "fxcheckDone"):
+        log("    (замір не дійшов до кінця)")
+
+
 def sheet(prefix, name):
     """Складає мініатюри кадрів fx-<prefix>-N.jpg з пристрою в один аркуш."""
     names = [n for n in adb("shell", "ls", FILES).split() if n.startswith("fx-%s-" % prefix)]
@@ -118,6 +153,7 @@ def sheet(prefix, name):
 def main():
     fixture = os.path.join(OUT, "fx-effects.pptx")
     subprocess.run([sys.executable, os.path.join(HERE, "make-fx-pptx.py"), fixture], check=True)
+    subprocess.run([sys.executable, os.path.join(HERE, "make-rules-pptx.py"), os.path.join(OUT, "rules.pptx"), str(RULES_MS)], check=True)
     # Читати з /sdcard програмі без дозволу не можна — файли віддаємо їй по мережі (Probe «deckurl»).
     server = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--bind", "0.0.0.0", "--directory", OUT],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -222,12 +258,37 @@ def run(fixture):
     else:
         log("  справжнього файла немає (%s) — частину пропущено" % EXAMPLE)
 
+    log("4. Швидкі кадри в залі")
+    lines = probe("prefb:pptxEffects=true;;hide;;wait:500;;fxcheck:hall:%s" % path, 30)
+    checked(lines, "Перевірка кадрів у залі дійшла до кінця")
+
+    log("5. Правила показу з файла")
+    url_rules, path_rules = fetched("rules.pptx")   # латиницею: кирилиця в адресі завантаження на пристрої не йде
+    lines = probe("hide;;deckurl:%s;;wait:3000;;fxcheck:rules:%s" % (url_rules, path_rules), 30 + RULES_MS * 16 // 1000)
+    checked(lines, "Перевірка правил показу дійшла до кінця")
+    probe("prefb:pptxEffects=true;;prefb:pptxAuto=true;;hide", 4)
+
+    log("6. Заміри (довідково): старий шлях проти плану, кадр 1920")
+    bench(lines_for=probe("fxcheck:bench:%s" % path, 40), name="пробний файл")
+    if os.path.exists(BENCH):
+        import shutil
+        shutil.copy(BENCH, os.path.join(OUT, "bench.pptx"))
+        url_b, path_b = fetched("bench.pptx")
+        probe("hide;;deckurl:%s;;wait:20000" % url_b, 30)
+        bench(lines_for=probe("fxcheck:bench:%s|%s" % (path_b, BENCH_SLIDES), 60 + 40 * len(BENCH_SLIDES.split(","))), name=os.path.basename(BENCH))
+    else:
+        log("  файла для замірів немає (%s)" % BENCH)
+
     bad = [r for r in results if not r[1]]
     log("")
     log("ПІДСУМОК: %d з %d перевірок пройшло" % (len(results) - len(bad), len(results)))
     with open(os.path.join(OUT, "звіт.txt"), "w", encoding="utf-8") as report:
         for name, ok, detail in results:
             report.write("%s %s — %s\n" % ("OK  " if ok else "FAIL", name, detail))
+        if bench_lines:
+            report.write("\nЗаміри (довідково):\n")
+            for line in bench_lines:
+                report.write("  %s\n" % line)
     return 1 if bad else 0
 
 

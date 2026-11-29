@@ -1,5 +1,34 @@
 # Зміни · Changelog
 
+## 1.0.5 — правила показу з презентації, «Вручну», плавні ефекти · Slide-show settings, “Manual”, smooth effects
+
+**Українська**
+
+- **Правила показу з презентації PowerPoint діють самі:** час показу слайдів (і з вимкненими «Ефектами»), «по колу» й
+  показ у кіоску, схований слайд «Далі»/«Назад» минають; під назвою — «схований слайд», «по колу», «далі само через N с».
+- **Перемикач «Вручну»** замість «Автоперехід»: слайди міняються лише клацанням, час слайдів і повтор по колу з файла не діють.
+- **Ефекти плавні:** кроки анімації, переходи й morph малюються з готових шарів і картинок фігур, наступний крок і слайд
+  готуються наперед, проміжні кадри не будять решту виводів — на прикладі «Bold Text…» кадр morph 4–11 мс замість 49–89.
+  Ролик у слайді йде й під час кроку анімації. Однакові правила й швидкість — у «Слові» для Mac і Windows 1.4.8.
+- **RTSP знову відкривається на телефонах, чий кодер дає параметри H.264 (SPS/PPS) лише всередині ключових кадрів**
+  (так у телефона власника): раніше RTSP відповідав «503» і VLC писав «не вдалося під'єднатися». Сторінка зали, HLS і
+  приймачі працювали й раніше.
+
+Перевірено на емуляторі Android; на телефоні — ні.
+
+**English**
+
+- **PowerPoint slide-show settings apply by themselves:** slide timings (also with “Effects” off), loop and kiosk mode,
+  hidden slides skipped by Next/Previous; the caption shows “hidden slide”, “looping”, “next in N s”.
+- **“Manual” switch** replaces “Auto-advance”: slides change only on click.
+- **Smooth effects:** animation steps, transitions and Morph are composited from pre-rendered layers and object pictures,
+  the next step and slide are prepared ahead — a Morph frame of the “Bold Text…” sample takes 4–11 ms instead of 49–89.
+  Same rules and speed as Slovo 1.4.8 for macOS and Windows.
+- **RTSP opens again on phones whose encoder puts the H.264 parameters (SPS/PPS) only inside key frames** (as on the
+  owner’s phone): RTSP used to answer “503” and VLC said it could not connect. The hall page, HLS and receivers worked before.
+
+Tested on the Android emulator; not on a phone.
+
 ## 1.0.4 — YouTube через yt-dlp і текст без обрізань · YouTube via yt-dlp and text without clipping
 
 **Українська**

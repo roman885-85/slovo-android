@@ -204,6 +204,9 @@ final class Stage {
 
     static void remove(Listener l) { listeners.remove(l); }
 
+    /// Скільки разів зал мінявся повністю (усі виводи) і скільки — проміжним кадром анімації презентації (для перевірок).
+    static volatile int fullChanges, frameChanges;
+
     /// Вигляд слайдів змінили — перемалювати все тим самим слайдом.
     static void changed() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -212,6 +215,19 @@ final class Stage {
         }
         seq++;
         Trace.change();
-        for (Listener l : new ArrayList<>(listeners)) l.onStage();
+        boolean frame = live != null && live.frame && !black && !frozen;
+        if (frame) frameChanges++;
+        else fullChanges++;
+        for (Listener l : new ArrayList<>(listeners)) {
+            if (frame && quietOnFrames(l)) continue;
+            l.onStage();
+        }
     }
+
+    /// Проміжний кадр анімації презентації (тридцять на секунду) іде лише в шари зали (`HallView`) і в мережу (NDI, потік):
+    /// веб-сторінці зали й розкладці шарів (`HallLayout`: відео, YouTube) він не потрібен — сторінка підхопить зміну сама
+    /// не частіше разу на секунду, а кінцевий кадр ефекту — звичайна зміна для всіх. Як на Mac: проміжні кадри не
+    /// пересобирають виводи (`pushStillFrame(settled: false)`). Кнопки (`MainActivity`) і бездротові приймачі (`Outputs`)
+    /// пропускають такі кадри самі.
+    private static boolean quietOnFrames(Listener l) { return l instanceof Server || l instanceof HallLayout; }
 }

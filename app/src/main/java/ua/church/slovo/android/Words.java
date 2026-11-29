@@ -909,9 +909,12 @@ final class Words {
         a("Телефон", "Phone", "Телефон", "Telefon");
         a("Планшет", "Tablet", "Планшет", "Tablet");
         a("Авто (за пристроєм)", "Auto (by device)", "Авто (по устройству)", "Auto (nach Gerät)");
-        a("Автоперехід", "Auto-advance", "Автопереход", "Auto-Weiter");
+        a("Вручну", "Manual", "Вручную", "Manuell");
         a("Переходи, анімація об'єктів, звук і відео з презентації. Вимкнено — слайди показуються нерухомими сторінками.", "Transitions, object animations, sound and video from the presentation. Off — slides are shown as still pages.", "Переходы, анимация объектов, звук и видео из презентации. Выключено — слайды показываются неподвижными страницами.", "Übergänge, Objektanimationen, Ton und Video aus der Präsentation. Aus — die Folien erscheinen als stehende Seiten.");
-        a("Гортати слайди самі, коли в презентації задано час показу", "Advance slides by themselves when the presentation sets a display time", "Листать слайды сами, когда в презентации задано время показа", "Folien selbst weiterschalten, wenn die Präsentation eine Anzeigezeit vorgibt");
+        a("Слайди міняються лише клацанням: час показу слайдів і повтор по колу з презентації не діють. Вимкнено — як задано в презентації.", "Slides change only on click: the slide timings and looping set in the presentation are ignored. Off — as set in the presentation.", "Слайды меняются только щелчком: время показа слайдов и повтор по кругу из презентации не действуют. Выключено — как задано в презентации.", "Folien wechseln nur per Klick: Folienzeiten und Endlosschleife aus der Präsentation gelten nicht. Aus — wie in der Präsentation festgelegt.");
+        a("схований слайд", "hidden slide", "скрытый слайд", "ausgeblendete Folie");
+        a("по колу", "looping", "по кругу", "Endlosschleife");
+        a("далі само через %d с", "next by itself in %d s", "дальше само через %d с", "weiter von selbst in %d s");
         a("Куди йде показ: кабель, бездротові екрани, браузер, ефір, потік, NDI", "Where the show goes: cable, wireless screens, browser, live broadcast, stream, NDI", "Куда идёт показ: кабель, беспроводные экраны, браузер, эфир, поток, NDI", "Wohin die Anzeige geht: Kabel, drahtlose Bildschirme, Browser, Livestream, Stream, NDI");
         a("кнопка «Виводи» вгорі", "“Outputs” button at the top", "кнопка «Выводы» вверху", "Schaltfläche „Ausgaben“ oben");
         a("Знайдені приймачі — відкрити у «Виводах»", "Found receivers — open in “Outputs”", "Найденные приёмники — открыть в «Выводах»", "Gefundene Empfänger — in „Ausgaben“ öffnen");

@@ -25,6 +25,59 @@ final class PptxFx {
 
     private PptxFx() { }
 
+    // MARK: Правила показу з файла
+
+    /// Як показувати слайди — «Показ слайдів → Настроїти показ» у PowerPoint (`ppt/presProps.xml`, `p:showPr`).
+    /// Перенесено з Mac (`PPTXDocument.ShowSettings`).
+    static final class Show {
+        /// «Безперервний цикл до натискання Esc» (`loop="1"`) чи показ у кіоску: після останнього — знову перший.
+        boolean loop;
+        /// «Час показу слайдів»: `useTimings="0"` — «вручну», час слайдів не діє.
+        boolean useTimings = true;
+        /// Показ у кіоску (`p:kiosk`): слайди йдуть самі по колу.
+        boolean kiosk;
+    }
+
+    /// `p:showPr` з кореня `presProps.xml`; `null` (файла немає) чи вузла немає — як за умовчанням у PowerPoint.
+    static Show readShow(Element presProps) {
+        Show result = new Show();
+        Element settings = presProps == null ? null : Pptx.desc(presProps, "showPr");
+        if (settings == null) return result;
+        result.loop = "1".equals(Pptx.attr(settings, "loop"));
+        result.useTimings = !"0".equals(Pptx.attr(settings, "useTimings"));
+        result.kiosk = Pptx.child(settings, "kiosk") != null;
+        // У кіоску PowerPoint сам іде по колу і за часом слайдів, хоч би що стояло в галочках.
+        if (result.kiosk) {
+            result.loop = true;
+            result.useTimings = true;
+        }
+        return result;
+    }
+
+    /// Наступний слайд показу після `index`: схований (`show="0"`) минаємо, як PowerPoint; після останнього — перший,
+    /// якщо `loop`. −1 — далі нічого. Як `PPTXDocument.nextShown(after:loop:)` на Mac.
+    static int nextShown(boolean[] hidden, int index, boolean loop) {
+        int count = hidden.length;
+        int candidate = index + 1;
+        for (int guard = 0; guard < count; guard++) {
+            if (candidate >= count) {
+                if (!loop) return -1;
+                candidate = 0;
+            }
+            if (!hidden[candidate]) return candidate == index && !loop ? -1 : candidate;
+            candidate++;
+        }
+        return -1;
+    }
+
+    /// Попередній показаний слайд перед `index` (схований минаємо); −1 — це перший.
+    static int previousShown(boolean[] hidden, int index) {
+        for (int candidate = Math.min(index, hidden.length) - 1; candidate >= 0; candidate--) {
+            if (!hidden[candidate]) return candidate;
+        }
+        return -1;
+    }
+
     // MARK: Сторона, напрямок, маска
 
     static final int LEFT = 0, RIGHT = 1, TOP = 2, BOTTOM = 3, LEFT_TOP = 4, RIGHT_TOP = 5, LEFT_BOTTOM = 6, RIGHT_BOTTOM = 7;

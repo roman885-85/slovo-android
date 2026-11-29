@@ -162,6 +162,25 @@ public final class PptxFxCheck {
             && circleIn != null && !circleIn.outward && none == null && PptxFx.maskFor("wheel(8)").spokes == 8
             && PptxFx.maskFor("randombar(vertical)").vertical, "wipe(left), circle(in), wheel(8), fade → без маски");
 
+        // Правила показу з файла (presProps.xml) і навігація зі схованими слайдами — як на Mac (29.11).
+        String props = "<p:presentationPr " + NS + "><p:showPr loop=\"1\" showNarration=\"1\"><p:present/><p:sldAll/></p:showPr></p:presentationPr>";
+        String manual = "<p:presentationPr " + NS + "><p:showPr useTimings=\"0\"/></p:presentationPr>";
+        String kiosk = "<p:presentationPr " + NS + "><p:showPr loop=\"0\" useTimings=\"0\"><p:kiosk/></p:showPr></p:presentationPr>";
+        PptxFx.Show loop = PptxFx.readShow(parse(props)), byHand = PptxFx.readShow(parse(manual)), booth = PptxFx.readShow(parse(kiosk)), absent = PptxFx.readShow(null);
+        check("Правила показу: по колу, «вручну», кіоск, без файла", loop.loop && loop.useTimings && !byHand.loop && !byHand.useTimings
+            && booth.kiosk && booth.loop && booth.useTimings && !absent.loop && absent.useTimings,
+            "loop=1 → по колу " + loop.loop + "; useTimings=0 → час " + byHand.useTimings + "; кіоск → по колу " + booth.loop + ", час " + booth.useTimings
+                + "; без файла → по колу " + absent.loop + ", час " + absent.useTimings);
+        boolean[] hidden = {false, true, false, false};
+        boolean[] lastHidden = {false, false, true};
+        check("Навігація: схований слайд минаємо, після останнього — перший лише по колу",
+            PptxFx.nextShown(hidden, 0, true) == 2 && PptxFx.nextShown(hidden, 3, true) == 0 && PptxFx.nextShown(hidden, 3, false) == -1
+                && PptxFx.previousShown(hidden, 2) == 0 && PptxFx.previousShown(hidden, 0) == -1 && PptxFx.nextShown(lastHidden, 1, false) == -1
+                && PptxFx.nextShown(lastHidden, 1, true) == 0 && PptxFx.nextShown(new boolean[] {false}, 0, true) == 0 && PptxFx.nextShown(new boolean[] {false}, 0, false) == -1
+                && PptxFx.nextShown(hidden, -1, false) == 0,
+            "[1, 2с, 3, 4]: після 1 → " + (PptxFx.nextShown(hidden, 0, true) + 1) + ", після 4 по колу → " + (PptxFx.nextShown(hidden, 3, true) + 1)
+                + ", без кола → " + PptxFx.nextShown(hidden, 3, false) + ", перед 3 → " + (PptxFx.previousShown(hidden, 2) + 1));
+
         // Справжній файл: 3D animation example.pptx.
         String path3d = args.length > 0 ? args[0] : System.getProperty("user.home") + "/Downloads/3DPowerPoint-master/3D animation example.pptx";
         java.io.File real = new java.io.File(path3d);

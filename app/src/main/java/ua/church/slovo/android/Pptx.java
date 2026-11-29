@@ -217,7 +217,11 @@ final class Pptx extends Deck {
     private final List<Element> themeBackgrounds = new ArrayList<>();
     private Map<String, String> themeRelations = new HashMap<>();
     private String themePart = "";
-    private final LruCache<String, Bitmap> pictures = new LruCache<String, Bitmap>(40 * 1024 * 1024) {
+    /// Розкодовані картинки слайдів. Менше, ніж картинок на двох сусідніх слайдах, бути не може: morph і план кроку
+    /// малюють обидва слайди, і при 40 МБ п'ять фото по 2048 точок (по 10–15 МБ) розкодовувались наново щокадру — кадр
+    /// перетікання займав секунди («Bold Text…», 29.11). Тепер чверть пам'яті програми, від 40 до 160 МБ.
+    private final LruCache<String, Bitmap> pictures = new LruCache<String, Bitmap>(
+        (int) Math.max(40L << 20, Math.min(160L << 20, Runtime.getRuntime().maxMemory() / 4))) {
         @Override
         protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
     };
@@ -252,6 +256,44 @@ final class Pptx extends Deck {
         if (slideParts.isEmpty()) throw new Exception(W.t("У презентації немає сторінок"));
         defaultTextStyle = desc(presentation, "defaultTextStyle");
         readTheme();
+        // Правила показу з файла: по колу, час слайдів, кіоск (`ppt/presProps.xml`) і сховані слайди (`show="0"`).
+        String props = null;
+        for (String name : entries.keySet()) if (name.equalsIgnoreCase("ppt/presProps.xml")) props = name;
+        show = PptxFx.readShow(props == null ? null : xml(props));
+        hiddenSlides = new boolean[slideParts.size()];
+        for (int i = 0; i < hiddenSlides.length; i++) hiddenSlides[i] = readHidden(slideParts.get(i));
+    }
+
+    /// Правила показу з файла (`p:showPr`).
+    final PptxFx.Show show;
+    private final boolean[] hiddenSlides;
+
+    /// Схований слайд (`<p:sld show="0">`): PowerPoint у показі його минає, а відкрити можна лише вибравши.
+    boolean hidden(int index) { return index >= 0 && index < hiddenSlides.length && hiddenSlides[index]; }
+
+    /// Наступний слайд показу після `index` (схований минаємо; після останнього — перший, якщо `loop`); −1 — далі нічого.
+    int nextShown(int index, boolean loop) { return PptxFx.nextShown(hiddenSlides, index, loop); }
+
+    /// Попередній показаний слайд перед `index`; −1 — це перший.
+    int previousShown(int index) { return PptxFx.previousShown(hiddenSlides, index); }
+
+    /// Чи слайд схований — з першого тега частини (увесь слайд для цього розбирати не треба).
+    private boolean readHidden(String part) {
+        ZipEntry entry = entries.get(part);
+        if (entry == null) return false;
+        try (InputStream in = zip.getInputStream(entry)) {
+            org.xmlpull.v1.XmlPullParser parser = android.util.Xml.newPullParser();
+            parser.setInput(in, null);
+            int event = parser.getEventType();
+            while (event != org.xmlpull.v1.XmlPullParser.START_TAG && event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) event = parser.next();
+            if (event != org.xmlpull.v1.XmlPullParser.START_TAG) return false;
+            for (int i = 0; i < parser.getAttributeCount(); i++) {
+                String name = parser.getAttributeName(i);
+                if ((name.equals("show") || name.endsWith(":show")) && "0".equals(parser.getAttributeValue(i))) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     @Override
@@ -341,6 +383,26 @@ final class Pptx extends Deck {
         }
         for (Layer layer : layers) {
             // Одна фігура, що не намалювалась, не губить решту слайда.
+            int mark = c.save();
+            try {
+                drawLayer(c, layer, w, h, overlays);
+            } catch (Throwable ignored) {
+            } finally {
+                c.restoreToCount(mark);
+            }
+        }
+    }
+
+    /// `compose` під замком документа (малювання ділить поле прозорості й готові написи).
+    synchronized void composeLocked(Canvas c, int w, int h, List<Fill> backgrounds, float[] alphas, List<Layer> layers, Map<Integer, Bitmap> overlays) {
+        compose(c, w, h, backgrounds, alphas, layers, overlays);
+    }
+
+    /// Лише фігури — на полотно, що вже має своє тло (картинка однієї фігури, шар плану кроку, шматок кадру). `w`, `h` —
+    /// розмір усього кадру слайда: полотно може бути зсунуте (`translate`) на місце фігури.
+    synchronized void drawLayers(Canvas c, int w, int h, List<Layer> layers, Map<Integer, Bitmap> overlays) {
+        drawAlpha = 1f;
+        for (Layer layer : layers) {
             int mark = c.save();
             try {
                 drawLayer(c, layer, w, h, overlays);

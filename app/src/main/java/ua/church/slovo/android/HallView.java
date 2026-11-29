@@ -54,6 +54,9 @@ final class HallView extends View implements Stage.Listener {
     volatile boolean keyed;
 
     private Bitmap prev, cur;
+    /// Картинка, що вже зійшла з екрана, — для наступного кадру анімації презентації: тридцять нових картинок на секунду
+    /// (8 МБ кожна на 1920×1080) змушували збирача сміття зупиняти програму.
+    private Bitmap spare;
     private boolean curClear;
     private float t = 1f;
     private int effect = NONE;
@@ -117,7 +120,8 @@ final class HallView extends View implements Stage.Listener {
             boolean[] missed = Render.bgMissed.get();
             missed[0] = false;
             try {
-                next = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                Bitmap reused = s.frame ? takeSpare(bw, bh) : null;
+                next = reused != null ? reused : Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
                 Render.draw(new Canvas(next), bw, bh, s, over, noBg);
             } catch (Throwable error) {
                 return;
@@ -142,10 +146,30 @@ final class HallView extends View implements Stage.Listener {
         });
     }
 
+    /// Готова картинка потрібного розміру з тих, що зійшли з екрана (лише для кадрів анімації: вони малюються на все поле).
+    private synchronized Bitmap takeSpare(int w, int h) {
+        Bitmap b = spare;
+        spare = null;
+        if (b != null && (b.isRecycled() || b.getWidth() != w || b.getHeight() != h)) {
+            b.recycle();
+            b = null;
+        }
+        return b;
+    }
+
+    private synchronized void giveSpare(Bitmap b) {
+        if (spare != null && spare != b) spare.recycle();
+        spare = b;
+    }
+
     /// Новий кадр готовий — поставити його й почати перехід.
     private void show(Bitmap next, Slide s, boolean animate, int fx, int ms) {
         stopAnim();
-        if (prev != null && prev != cur) prev.recycle();
+        if (prev != null && prev != cur) {
+            // Кадр анімації, що йде за кадром, — без переходу: старий більше не малюється, його картинка піде під наступний.
+            if (s.frame && s.instant) giveSpare(prev);
+            else prev.recycle();
+        }
         prev = cur;
         cur = next;
         // Новий кадр прозорий (відео під ним чи «без фону») — старий гасне, а не лежить під ним.

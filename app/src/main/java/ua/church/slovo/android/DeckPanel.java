@@ -20,9 +20,10 @@ import org.json.JSONObject;
 /// «Показати» — у зал; стрілки, клікер і автопоказ гортають сторінки.
 ///
 /// Презентація PowerPoint у залі йде зі своїми переходами, анімацією об'єктів,
-/// звуком і відео (`PresentationPlayer`); вимикачі «Ефекти» й «Автоперехід» —
-/// у цій вкладці. Клацання «далі» спершу веде кроки анімації слайда, і лише
-/// потім — на інший слайд.
+/// звуком і відео (`PresentationPlayer`) і за правилами показу з файла: час
+/// слайдів, сховані слайди, повтор по колу. Вимикачі «Ефекти» й «Вручну» — у цій
+/// вкладці. Клацання «далі» спершу веде кроки анімації слайда, і лише потім — на
+/// наступний показаний слайд.
 final class DeckPanel extends Panel {
 
     private Deck deck;
@@ -114,21 +115,24 @@ final class DeckPanel extends Panel {
         LinearLayout fx = Ui.row(a);
         fx.setPadding(Ui.dp(11), 0, Ui.dp(11), Ui.dp(4));
         effectsChip = Ui.chip(a, R.drawable.ic_effects, W.t("Ефекти"), this::toggleEffects);
-        autoChip = Ui.chip(a, R.drawable.ic_timer, W.t("Автоперехід"), this::toggleAuto);
+        // «Вручну»: правила показу з файла (час слайдів, по колу) діють самі, а цей перемикач їх вимикає.
+        autoChip = Ui.chip(a, R.drawable.ic_timer, W.t("Вручну"), this::toggleManual);
         effectsChip.setOnLongClickListener(v -> {
             Ui.info(a, W.t("Ефекти"), W.t("Переходи, анімація об'єктів, звук і відео з презентації. Вимкнено — слайди показуються нерухомими сторінками."));
             return true;
         });
         autoChip.setOnLongClickListener(v -> {
-            Ui.info(a, W.t("Автоперехід"), W.t("Гортати слайди самі, коли в презентації задано час показу"));
+            Ui.info(a, W.t("Вручну"), W.t("Слайди міняються лише клацанням: час показу слайдів і повтор по колу з презентації не діють. Вимкнено — як задано в презентації."));
             return true;
         });
         fx.addView(effectsChip, Ui.lp(0, Ui.dp(40), 1, 3));
         fx.addView(autoChip, Ui.lp(0, Ui.dp(40), 1, 3));
         player.onAdvanceRequest = () -> {
-            // Автоперехід слайда за його таймером — те саме, що клацання «далі», але лише коли презентація веде зал.
+            // Зміна слайда за часом із файла — те саме, що клацання «далі», але лише коли презентація веде зал.
             if (a.liveSource == this) a.stepLive(1);
         };
+        // Підпис під назвою каже, коли слайд зміниться сам (і що «Вручну» це вимикає).
+        player.onAutoChange = this::followAuto;
         grid = new GridView(a);
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setColumnWidth(Ui.dp(150));
@@ -166,20 +170,65 @@ final class DeckPanel extends Panel {
         labels();
     }
 
-    private void toggleAuto() {
+    /// «Вручну» — те саме налаштування, що колись «Автоперехід», навпаки. Діє одразу на слайд у залі.
+    private void toggleManual() {
         Prefs.put(PresentationPlayer.AUTO, !PresentationPlayer.autoAdvance());
+        player.settingsChanged();
+        // Початковий вигляд слайда, що йде за часом, — інший, коли час не діє (без ефектів — зібраний одразу).
+        pages.evictAll();
         labels();
+    }
+
+    private final Runnable countdown = new Runnable() {
+        @Override
+        public void run() {
+            labels();
+            long left = player.autoDeadline() - android.os.SystemClock.uptimeMillis();
+            if (player.autoDeadline() != 0 && left > 0) a.main.postDelayed(this, (left % 1000) + 20);
+        }
+    };
+
+    /// Таймер зміни слайда поставили чи зняли: поки він іде, підпис щосекунди каже, коли слайд зміниться сам.
+    private void followAuto() {
+        if (a.main == null) return;
+        a.main.removeCallbacks(countdown);
+        countdown.run();
+    }
+
+    /// Правила показу з файла біля номера слайда: схований, по колу, коли слайд зміниться сам.
+    private String notes() {
+        Pptx p = pptx();
+        if (p == null) return "";
+        StringBuilder b = new StringBuilder();
+        if (p.hidden(index)) b.append(" · ").append(W.t("схований слайд"));
+        if (PresentationPlayer.loops(p)) b.append(" · ").append(W.t("по колу"));
+        long deadline = player.autoDeadline();
+        if (deadline != 0 && player.index() == index && player.holding()) {
+            long seconds = Math.max(0, (deadline - android.os.SystemClock.uptimeMillis() + 999) / 1000);
+            b.append(" · ").append(W.f("далі само через %d с", seconds));
+        }
+        return b.toString();
     }
 
     private void labels() {
         if (effectsChip != null) {
             Ui.chipState(effectsChip, W.t("Ефекти"), PresentationPlayer.effects(), Ui.GREEN);
-            Ui.chipState(autoChip, W.t("Автоперехід"), PresentationPlayer.autoAdvance(), Ui.GREEN);
+            Ui.chipState(autoChip, W.t("Вручну"), PresentationPlayer.manual(), Ui.WARN);
         }
         if (nameLabel == null) return;
-        nameLabel.setText(deck == null ? "" : deck.name + "\n" + W.f("Сторінка %d з %d", index + 1, deck.count()));
+        nameLabel.setText(deck == null ? "" : deck.name + "\n" + W.f("Сторінка %d з %d", index + 1, deck.count()) + notes());
         empty.setVisibility(deck == null ? View.VISIBLE : View.GONE);
     }
+
+    // Для перевірок (PptxCheck): що вибрано, чи стоїть таймер, що написано під назвою.
+
+    int pageIndex() { return index; }
+
+    String openedName() { return deck == null ? "" : deck.name; }
+
+    boolean autoPending() { return player.autoDeadline() != 0; }
+
+    String caption() { return nameLabel == null ? "" : nameLabel.getText().toString(); }
 
     private void pick() {
         a.pickFiles(new String[] {"application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -292,8 +341,26 @@ final class DeckPanel extends Panel {
             a.main.post(() -> {
                 if (d == deck && index == i) a.select(this, live);
             });
-            if (i + 1 < d.count()) page(i + 1);   // наступну — про запас, щоб гортання було миттєвим
+            int next = following(d, i);
+            if (next >= 0) page(next);   // наступну — про запас, щоб гортання було миттєвим
         }).start();
+    }
+
+    /// Наступна сторінка показу: у презентації PowerPoint — за правилами файла (схований слайд минаємо, по колу).
+    private static int following(Deck d, int i) {
+        if (d instanceof Pptx) return ((Pptx) d).nextShown(i, PresentationPlayer.loops((Pptx) d));
+        return i + 1 < d.count() ? i + 1 : -1;
+    }
+
+    /// Наступну сторінку показу — про запас, у фоні: клацання (чи таймер) тоді не малює її на головному потоці.
+    private void prefetchNext() {
+        final Deck d = deck;
+        if (d == null) return;
+        final int next = following(d, index);
+        if (next < 0 || pages.get(next) != null) return;
+        new Thread(() -> {
+            if (d == deck) page(next);
+        }, "slovo-deck-ahead").start();
     }
 
     @Override
@@ -311,12 +378,13 @@ final class DeckPanel extends Panel {
         if (b == null) b = page(index);
         if (b == null) return null;
         final String label = label(index);
+        final Bitmap start = b;
         Slide slide = Slide.page(b, label);
         if (wants && !back) {
             // Власний перехід слайда (PowerPoint) веде програвач кадрами — від того, що в залі зараз.
             slide.takeover = before -> {
                 if (deck != p) return false;
-                tookOver = player.presentTransition(p, at, label, before);
+                tookOver = player.presentTransition(p, at, label, before, start);
                 return tookOver;
             };
         }
@@ -332,24 +400,32 @@ final class DeckPanel extends Panel {
         tookOver = false;
         back = false;
         Pptx p = pptx();
+        prefetchNext();
         if (p == null || !PresentationPlayer.wants(p, index)) {
             player.stop();
+            labels();
             return;
         }
         if (!took) player.presentStill(p, index, label(index), Stage.live, fromBack);
+        labels();
     }
 
     /// Крок усередині слайда, що вже в залі: клацання «далі» з'їдає крок анімації (чи доводить її до кінця).
     @Override
     boolean stepInside(int delta) {
-        if (!PresentationPlayer.effects() || !player.hasDeck() || player.index() != index) return false;
+        // Без «Ефектів» кроків немає (програвач сам скаже «ні»), але й тоді клацання доводить до кінця те, що йде.
+        if (!player.hasDeck() || player.index() != index) return false;
         return delta > 0 ? player.advance() : player.retreat();
     }
 
+    /// Крок за правилами показу з файла: схований слайд PowerPoint у показі минає, а після останнього, коли у файлі
+    /// сказано «по колу» (і не ввімкнено «Вручну»), іде перший. Далі нічого — `false`, як і в кінці будь-якого списку.
     @Override
     boolean step(int delta) {
         if (deck == null) return false;
-        int next = index + (delta > 0 ? 1 : -1);
+        Pptx p = pptx();
+        int next = p != null ? (delta > 0 ? p.nextShown(index, PresentationPlayer.loops(p)) : p.previousShown(index))
+            : index + (delta > 0 ? 1 : -1);
         if (next < 0 || next >= deck.count()) return false;
         back = delta < 0;
         index = next;
@@ -364,7 +440,10 @@ final class DeckPanel extends Panel {
     boolean rewind() {
         if (deck == null) return false;
         back = false;
-        index = 0;
+        // Перший показаний слайд (схований на початку минаємо).
+        Pptx p = pptx();
+        int first = p == null ? 0 : p.nextShown(-1, false);
+        index = Math.max(0, first);
         adapter.notifyDataSetChanged();
         labels();
         return true;

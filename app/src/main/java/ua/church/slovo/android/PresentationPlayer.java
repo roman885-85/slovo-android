@@ -14,38 +14,59 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /// Показ презентації з тим, що PowerPoint робить у часі: перехід між слайдами, анімація об'єктів за клацаннями,
-/// вставлені звук і відео. Перенесено зі «Слова» для Mac (PresentationPlayer.swift).
+/// вставлені звук і відео, зміна слайдів за часом із файла. Перенесено зі «Слова» для Mac (PresentationPlayer.swift).
 ///
 /// Зал отримує готові кадри тією самою дорогою, що й нерухома сторінка: слайд-кадр у `Stage` (`Stage.update`).
 /// Тому анімація одразу йде і на екран по кабелю, і в монітор у вікні, і в NDI, і в потік H.264 — нових вікон
-/// чи шарів немає. Кадри малюються поза головним потоком (тридцять на секунду), а якщо малювання не встигає,
-/// зайвий кадр просто пропускається: час іде за годинником, а не за кількістю кадрів.
+/// чи шарів немає. Кадри малюються поза головним потоком (тридцять на секунду): крок анімації й morph — з готових
+/// шарів і картинок фігур (`PptxPlan`); наступний крок і перетікання до наступного слайда готуються заздалегідь, поки
+/// слайд стоїть. Два кадри в роботі одночасно (наступний малюється, поки попередній іде в зал); якщо малювання не
+/// встигає, зайвий кадр просто пропускається: час іде за годинником, а не за кількістю кадрів.
 ///
-/// Вимикається перемикачем «Ефекти» у вкладці «Презентація»: тоді слайди — нерухомі сторінки, як було раніше.
-/// Слайд без переходу, без кроків анімації й без вставленого медіа іде старою дорогою.
+/// Перемикачі у вкладці «Презентація»: «Ефекти» (вимкнено — нерухомі сторінки, як раніше) і «Вручну» (час слайдів і
+/// повтор по колу з файла не діють — слайди міняються лише клацанням). Слайд без переходу, без кроків анімації, без
+/// вставленого медіа й без часу показу іде старою дорогою.
 final class PresentationPlayer implements Stage.Listener {
 
     static final String EFFECTS = "pptxEffects", AUTO = "pptxAuto";
 
     static boolean effects() { return Prefs.b(EFFECTS, true); }
 
+    /// Час слайдів і повтор по колу з файла діють (перемикач «Вручну» вимкнено). Налаштування те саме, що колись
+    /// у «Автопереходу», — тож вибір людини зберігся.
     static boolean autoAdvance() { return Prefs.b(AUTO, true); }
+
+    /// Перемикач «Вручну»: слайди міняються лише клацанням.
+    static boolean manual() { return !autoAdvance(); }
+
+    /// Чи діє в цьому файлі час слайдів: «Вручну» вимкнено і в самому файлі не сказано «вручну» (`useTimings="0"`).
+    static boolean usesTimings(Pptx deck) { return autoAdvance() && deck.show.useTimings; }
+
+    /// Чи йде показ по колу: так сказано у файлі (цикл чи кіоск) і «Вручну» вимкнено.
+    static boolean loops(Pptx deck) { return autoAdvance() && deck.show.loop; }
 
     /// Довша сторона кадру: як у нерухомої сторінки в залі.
     static final int FRAME = 1920;
     private static final int PERIOD_MS = 33, WATCH_MS = 40;
+    /// Скільки кадрів малюється одночасно: два — наступний уже малюється, поки попередній іде в зал (по одному виходило
+    /// помітно менше тридцяти на секунду: потік кадрів чекав головного).
+    private static final int IN_FLIGHT = 2;
     private static final int TRANSITION = 0, STEP = 1, WATCH = 2;
 
-    /// Чи слайду потрібен програвач: перехід, кроки анімації чи вставлене медіа.
+    /// Чи слайду потрібен програвач: перехід, кроки анімації, вставлене медіа чи зміна за часом.
     static boolean wants(Pptx deck, int index) {
-        if (deck == null || !effects()) return false;
+        if (deck == null) return false;
         Pptx.SlideData slide = deck.slideData(index);
         if (slide == null) return false;
+        // Слайд зі зміною за часом: сам він може нічого не малювати, але гортатися за таймером має — і тоді, коли
+        // ефекти вимкнено (час слайдів — правило показу, а не ефект).
+        if (usesTimings(deck) && slide.transition.hasAdvance()) return true;
+        if (!effects()) return false;
         if (!slide.transition.isInstant() || !slide.timeline.steps.isEmpty()) return true;
-        // Слайд лише з автопереходом за часом: сам він нічого не малює, але гортатися за таймером має.
-        if (autoAdvance() && slide.transition.hasAdvance()) return true;
         for (Pptx.Shape shape : slide.shapes) if (shape.media != null) return true;
         return false;
     }
@@ -59,10 +80,11 @@ final class PresentationPlayer implements Stage.Listener {
     }
 
     /// Початковий вигляд слайда в залі: об'єкти, що з'являються ефектом, ще не видно; значок звуку схований.
+    /// Ефекти вимкнено — слайд одразу зібраний (лишився час слайдів, а кроків не буде).
     static Bitmap start(Pptx deck, int index, int maxSide) {
         Pptx.SlideData slide = deck.slideData(index);
         if (slide == null) return null;
-        PptxFx.Playback state = PptxFx.state(slide.timeline, deck.frames(slide), 0, -1, 0);
+        PptxFx.Playback state = PptxFx.state(slide.timeline, deck.frames(slide), effects() ? 0 : slide.timeline.steps.size(), -1, 0);
         return deck.render(index, maxSide, state, null, null);
     }
 
@@ -72,8 +94,14 @@ final class PresentationPlayer implements Stage.Listener {
     private HandlerThread thread;
     private Handler worker;
 
-    /// Автоперехід за таймером слайда: просить «далі» (як клацання).
+    /// Зміна слайда за часом із файла: просить «далі» (як клацання).
     Runnable onAdvanceRequest;
+    /// Таймер зміни за часом поставлено чи знято — підпис під слайдом каже, коли слайд зміниться сам.
+    Runnable onAutoChange;
+    /// Коли слайд зміниться сам (`uptimeMillis`); 0 — чекає клацання.
+    private long autoDeadline;
+    /// Лічильник того, що показано: точний кадр, домальований у фоні для старого стану, у зал не йде.
+    private int epoch;
 
     private Pptx deck;
     private int index, completed;
@@ -85,7 +113,7 @@ final class PresentationPlayer implements Stage.Listener {
     private final Map<Integer, PptxMedia> embedded = new ConcurrentHashMap<>();
     private final Runnable autoTick = this::autoTick;
     private final Runnable guard = this::guardCheck;
-    private final Bitmap[] ring = new Bitmap[4];
+    private final Bitmap[] ring = new Bitmap[5];
     private int ringAt;
 
     /// Довша сторона кадрів анімації зараз: на слабкому пристрої, де кадр 1920 не встигає за 55 мс, зменшується
@@ -136,6 +164,9 @@ final class PresentationPlayer implements Stage.Listener {
 
     boolean hasDeck() { return deck != null; }
 
+    /// Коли слайд у залі зміниться сам (`uptimeMillis`); 0 — таймера немає.
+    long autoDeadline() { return autoDeadline; }
+
     /// Чи стоїть у залі те, що віддав цей програвач.
     boolean holding() { return deck != null && lastDelivered != null && Stage.live == lastDelivered; }
 
@@ -154,9 +185,11 @@ final class PresentationPlayer implements Stage.Listener {
 
     /// Перехід слайда кадрами — від того, що зараз у залі. `false` — власного переходу немає (чи нічого в залі):
     /// тоді слайд ставить сам зал, як налаштовано в програмі, і далі працює `presentStill`.
-    boolean presentTransition(Pptx d, int at, String text, Slide before) {
+    /// `target` — уже готовий початковий вигляд слайда (вкладка тримає його про запас), щоб не малювати вдруге.
+    boolean presentTransition(Pptx d, int at, String text, Slide before, Bitmap target) {
         Pptx.SlideData slide = d.slideData(at);
-        if (slide == null || slide.transition.isInstant()) return false;
+        // Ефекти вимкнено — слайд одразу зібраний, без переходу й кроків (лише час слайдів).
+        if (slide == null || !effects() || slide.transition.isInstant()) return false;
         if (before == null || before.kind == Slide.BLANK || before.isMedia()) return false;
 
         // Попередній слайд цього ж файла (для morph) і його стан на мить, коли ми з нього йдемо.
@@ -191,12 +224,20 @@ final class PresentationPlayer implements Stage.Listener {
         final int[] size = d.size(FRAME);
         final PptxFx.Playback nextState = PptxFx.state(slide.timeline, d.frames(slide), 0, -1, 0);
         final Bitmap[] images = new Bitmap[2];   // старий і новий кадри (готуються на потоці кадрів)
+        // Перетікання: готове заздалегідь, якщо слайд постояв; ні — складається на потоці «наперед», а кадри тим часом
+        // ідуть старим способом (зал не чекає), і щойно план готовий — з нього.
+        final int planSide = side;
+        final java.util.concurrent.FutureTask<Object> plan = morph
+            ? plan(key(d, "morph", prevIndex, prevCompleted, at, planSide), () -> PptxPlan.Morph.of(d, prevIndex, at, planSide, prevState, nextState), true)
+            : null;
         Job j = new Job(TRANSITION, Math.max(0.05, tr.duration));
         j.prepare = () -> {
-            images[1] = d.render(at, FRAME, nextState, null, null);
+            images[1] = target != null && !target.isRecycled() ? target : d.render(at, FRAME, nextState, null, null);
             if (!morph) images[0] = prevBitmap != null ? prevBitmap : Render.frame(before, size[0], size[1]);
         };
         j.render = (time, progress, overlays) -> {
+            PptxPlan.Morph ready = morph ? (PptxPlan.Morph) done(plan) : null;
+            if (ready != null) return ready.frame((float) progress, nextRing(ready.w, ready.h));
             int[] now = d.size(side);
             if (morph) return PptxTransitions.morph(d, prevIndex, at, (float) progress, side, prevState, nextState, nextRing(now[0], now[1]));
             Bitmap frame = nextRing(now[0], now[1]);
@@ -224,7 +265,8 @@ final class PresentationPlayer implements Stage.Listener {
         Pptx.SlideData slide = d.slideData(at);
         if (slide == null) return;
         begin(d, at, text);
-        if (fromBack) completed = slide.timeline.steps.size();
+        // Ефекти вимкнено — слайд одразу зібраний, без кроків (лише час слайдів).
+        if (fromBack || !effects()) completed = slide.timeline.steps.size();
         lastDelivered = shown;
         lastBitmap = shown == null ? null : shown.bitmap;
         // Власного переходу нема — зал міняє сторінку так, як налаштовано в програмі; автоматична дія чекає кінця ефекту.
@@ -244,7 +286,8 @@ final class PresentationPlayer implements Stage.Listener {
     private void begin(Pptx d, int at, String text) {
         cancelJob();
         retireMediaForNewSlide();
-        main.removeCallbacks(autoTick);
+        clearAutoAdvance();
+        epoch++;
         deck = d;
         index = at;
         completed = 0;
@@ -269,7 +312,7 @@ final class PresentationPlayer implements Stage.Listener {
             return true;
         }
         Pptx.SlideData slide = data();
-        if (slide == null || completed >= slide.timeline.steps.size()) return false;
+        if (!effects() || slide == null || completed >= slide.timeline.steps.size()) return false;
         runStep(completed);
         return true;
     }
@@ -279,26 +322,38 @@ final class PresentationPlayer implements Stage.Listener {
         if (deck == null || !(holding() || job != null)) return false;
         if (job != null && job.kind != WATCH) {
             cancelJob();
-            deliverStatic(null);
+            epoch++;
+            deliverExact();
             return true;
         }
-        if (completed <= 0) return false;
+        if (!effects() || completed <= 0) return false;
         completed--;
-        deliverStatic(null);
-        scheduleAutoAdvance();
+        epoch++;
+        deliverExact();
+        settleIdle();
         return true;
     }
 
     /// Усе зупинити: зал очищено чи там інше, чи вкладка закрила презентацію.
     void stop() {
         cancelJob();
+        epoch++;
         for (PptxMedia item : embedded.values()) item.stop();
         embedded.clear();
-        main.removeCallbacks(autoTick);
+        clearAutoAdvance();
         main.removeCallbacks(guard);
         deck = null;
         lastDelivered = null;
         lastBitmap = null;
+        for (java.util.concurrent.FutureTask<Object> stale : plans.values()) stale.cancel(false);
+        plans.clear();
+    }
+
+    /// Перемикач «Вручну» чи «Ефекти» змінили, поки слайд у залі: таймер ставимо чи знімаємо одразу.
+    void settingsChanged() {
+        if (deck == null || !holding()) return;
+        scheduleAutoAdvance();
+        prepareAhead();
     }
 
     // MARK: Кроки анімації
@@ -309,7 +364,7 @@ final class PresentationPlayer implements Stage.Listener {
             settleIdle();
             return;
         }
-        main.removeCallbacks(autoTick);
+        clearAutoAdvance();
         final Pptx d = deck;
         final int slideAt = index;
         final PptxFx.Timeline timeline = slide.timeline;
@@ -319,55 +374,186 @@ final class PresentationPlayer implements Stage.Listener {
         for (PptxFx.Behavior behavior : step.behaviors) {
             if (behavior.action.type == PptxFx.Action.MEDIA) j.commands.add(new Command(behavior.begin, behavior.shapeId, behavior.action.text));
         }
+        // Шари й картинки фігур кроку — готові, якщо слайд постояв; ні — складаються на потоці «наперед», а кадри тим
+        // часом ідуть старим способом (увесь слайд щокадру), і щойно план готовий — з нього.
+        final int planSide = side;
+        final java.util.concurrent.FutureTask<Object> plan = plan(key(d, "step", slideAt, at, planSide), () -> {
+            int[] size = d.size(planSide);
+            return PptxPlan.Step.of(d, slide, at, size[0], size[1]);
+        }, true);
         j.render = (time, progress, overlays) -> {
             PptxFx.Playback state = PptxFx.state(timeline, frames, at, at, time);
+            PptxPlan.Step ready = (PptxPlan.Step) done(plan);
+            if (ready != null) return ready.frame(state, overlays, nextRing(ready.w, ready.h));
             int[] now = d.size(side);
             return d.render(slideAt, side, state, overlays, nextRing(now[0], now[1]));
         };
         j.finish = () -> {
             completed = at + 1;
-            deliverStatic(this::settleIdle);
+            epoch++;
+            // Останній кадр анімації вже в залі; точний (як мініатюра) домальовується у фоні.
+            deliverExact();
+            settleIdle();
         };
         stepsRun++;
         lastKind = "step:" + at;
         start(j);
     }
 
-    /// Після всіх дій: чекаємо клацання, але стежимо за відео й таймером автопереходу.
+    /// Після всіх дій: чекаємо клацання, але стежимо за відео й таймером зміни слайда; поки стоїмо — готуємо наступний
+    /// крок і перетікання до наступного слайда.
     private void settleIdle() {
         scheduleAutoAdvance();
         main.removeCallbacks(guard);
         if (deck == null) return;
+        if (!watchVideo() && !embedded.isEmpty()) main.postDelayed(guard, guardDelay());
+        prepareAhead();
+    }
+
+    /// Ролик у слайді грає — кадри йдуть у зал, поки він грає. `false` — ролика, що грає, немає.
+    private boolean watchVideo() {
         boolean video = false;
         for (PptxMedia item : embedded.values()) if (item.hasVideo && item.isPlaying()) video = true;
-        if (video) {
-            final Pptx d = deck;
-            final int slideAt = index;
-            final Pptx.SlideData slide = data();
-            final PptxFx.Playback state = PptxFx.state(slide.timeline, d.frames(slide), completed, -1, 0);
-            Job j = new Job(WATCH, Double.POSITIVE_INFINITY);
-            j.render = (time, progress, overlays) -> {
-                int[] now = d.size(side);
-                return d.render(slideAt, side, state, overlays, nextRing(now[0], now[1]));
-            };
-            j.finish = () -> { };
-            start(j);
-        } else if (!embedded.isEmpty()) {
-            main.postDelayed(guard, 500);
-        }
+        if (!video) return false;
+        final Pptx d = deck;
+        final int slideAt = index;
+        final Pptx.SlideData slide = data();
+        final PptxFx.Playback state = PptxFx.state(slide.timeline, d.frames(slide), completed, -1, 0);
+        Job j = new Job(WATCH, Double.POSITIVE_INFINITY);
+        j.render = (time, progress, overlays) -> {
+            int[] now = d.size(side);
+            return d.render(slideAt, side, state, overlays, nextRing(now[0], now[1]));
+        };
+        j.finish = () -> { };
+        start(j);
+        return true;
+    }
+
+    /// Ролик щойно запущено (команда кроку пішла, а грати він почне за мить) — перевіряємо часто, щоб кадри пішли одразу.
+    private long guardDelay() {
+        for (PptxMedia item : embedded.values()) if (item.hasVideo && !item.isPlaying()) return 100;
+        return 500;
     }
 
     private void scheduleAutoAdvance() {
         main.removeCallbacks(autoTick);
+        autoDeadline = 0;
         Pptx.SlideData slide = data();
-        if (slide == null || !autoAdvance() || !slide.transition.hasAdvance()) return;
-        main.postDelayed(autoTick, Math.max(50, Math.round(slide.transition.advanceAfter * 1000)));
+        if (slide != null && usesTimings(deck) && slide.transition.hasAdvance()) {
+            long delay = Math.max(50, Math.round(slide.transition.advanceAfter * 1000));
+            autoDeadline = SystemClock.uptimeMillis() + delay;
+            main.postDelayed(autoTick, delay);
+        }
+        if (onAutoChange != null) onAutoChange.run();
+    }
+
+    private void clearAutoAdvance() {
+        main.removeCallbacks(autoTick);
+        if (autoDeadline != 0) {
+            autoDeadline = 0;
+            if (onAutoChange != null) onAutoChange.run();
+        }
     }
 
     private void autoTick() {
+        autoDeadline = 0;
+        if (onAutoChange != null) onAutoChange.run();
         if (!holding()) return;
         // Клацання, а не просто наступний слайд: крок анімації, що лишився, теж іде.
         if (onAdvanceRequest != null) onAdvanceRequest.run();
+    }
+
+    // MARK: Наперед
+
+    /// Плани, готові заздалегідь чи ті, що саме готуються на потоці «наперед»: ключ (що саме готували) → завдання.
+    /// Кадр, якому план потрібен, не чекає й не складає його вдруге: поки завдання не скінчилось — малює старим способом.
+    private final Map<String, java.util.concurrent.FutureTask<Object>> plans = new HashMap<>();
+    private HandlerThread aheadThread;
+    private Handler ahead;
+
+    private Handler ahead() {
+        if (ahead == null) {
+            aheadThread = new HandlerThread("slovo-pptx-ahead", android.os.Process.THREAD_PRIORITY_DEFAULT);
+            aheadThread.start();
+            ahead = new Handler(aheadThread.getLooper());
+        }
+        return ahead;
+    }
+
+    private static String key(Pptx d, Object... parts) {
+        StringBuilder b = new StringBuilder(Integer.toHexString(System.identityHashCode(d)));
+        for (Object part : parts) b.append('|').append(part);
+        return b.toString();
+    }
+
+    /// Завдання на план із ключем `key`: уже готове чи те, що готується, — або нове (`urgent` — першим у черзі: його чекає
+    /// кадр, що вже йде). Узяте для показу з запасу прибирається.
+    private java.util.concurrent.FutureTask<Object> plan(String key, java.util.concurrent.Callable<Object> build, boolean take) {
+        java.util.concurrent.FutureTask<Object> task = take ? plans.remove(key) : plans.get(key);
+        if (task != null) return task;
+        task = new java.util.concurrent.FutureTask<>(() -> {
+            try {
+                return build.call();
+            } catch (Throwable e) {
+                return null;
+            }
+        });
+        if (take) ahead().postAtFrontOfQueue(task);
+        else {
+            plans.put(key, task);
+            ahead().post(task);
+        }
+        return task;
+    }
+
+    /// Готовий план або `null` (ще готується, не вийшов).
+    private static Object done(java.util.concurrent.FutureTask<Object> task) {
+        if (task == null || !task.isDone()) return null;
+        try {
+            return task.get();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /// Поки слайд стоїть: наступний крок (шари й картинки фігур) чи, якщо кроків не лишилось і до наступного слайда
+    /// morph, — перетікання. Клацання тоді не чекає на малювання. Початковий вигляд наступного слайда тримає про запас
+    /// сама вкладка (`DeckPanel`). Застарілі заготовки (інший слайд, інший крок) — геть.
+    private void prepareAhead() {
+        if (deck == null || !effects()) return;
+        final Pptx.SlideData slide = data();
+        if (slide == null) return;
+        final Pptx d = deck;
+        final int at = index, done = completed, planSide = side;
+        String wanted;
+        java.util.concurrent.Callable<Object> build;
+        if (done < slide.timeline.steps.size()) {
+            wanted = key(d, "step", at, done, planSide);
+            build = () -> {
+                int[] size = d.size(planSide);
+                return PptxPlan.Step.of(d, slide, done, size[0], size[1]);
+            };
+        } else {
+            final int next = d.nextShown(at, loops(d));
+            if (next < 0) {
+                for (java.util.concurrent.FutureTask<Object> stale : plans.values()) stale.cancel(false);
+                plans.clear();
+                return;
+            }
+            wanted = key(d, "morph", at, done, next, planSide);
+            build = () -> {
+                Pptx.SlideData following = d.slideData(next);
+                // До наступного слайда не morph — готувати нічого (порожнє завдання теж запам'ятовуємо).
+                if (following == null || following.transition.kind != PptxFx.Transition.MORPH || following.transition.isInstant()) return null;
+                return PptxPlan.Morph.of(d, at, next, planSide, PptxFx.state(slide.timeline, d.frames(slide), done, -1, 0),
+                    PptxFx.state(following.timeline, d.frames(following), 0, -1, 0));
+            };
+        }
+        for (Map.Entry<String, java.util.concurrent.FutureTask<Object>> stale : plans.entrySet()) {
+            if (!stale.getKey().equals(wanted)) stale.getValue().cancel(false);
+        }
+        plans.keySet().retainAll(java.util.Collections.singleton(wanted));
+        plan(wanted, build, false);
     }
 
     // MARK: Рушій кадрів
@@ -396,7 +582,13 @@ final class PresentationPlayer implements Stage.Listener {
         Runnable prepare;
         Runnable finish;
         boolean prepared;
-        long started;
+        /// Перший кадр уже в залі — з нього й іде час ефекту (план міг складатися на першому кадрі).
+        volatile boolean primed;
+        volatile long started;
+        /// Наступний кадр уже поставлено в чергу потоку кадрів.
+        final AtomicBoolean queued = new AtomicBoolean();
+        /// Скільки кадрів намальовано, але ще не віддано залу.
+        final AtomicInteger inFlight = new AtomicInteger();
         final List<Command> commands = new ArrayList<>();
 
         Job(int kind, double duration) {
@@ -412,7 +604,15 @@ final class PresentationPlayer implements Stage.Listener {
         cancelJob();
         job = next;
         final int gen = ++generation;
+        next.queued.set(true);
         worker().post(() -> loop(next, gen));
+    }
+
+    /// Поставити наступний кадр, якщо його ще не поставлено.
+    private void schedule(Job j, int gen, long spent) {
+        if (!j.queued.compareAndSet(false, true)) return;
+        long period = j.kind == WATCH ? WATCH_MS : PERIOD_MS;
+        worker().postDelayed(() -> loop(j, gen), Math.max(0, period - spent));
     }
 
     private void cancelJob() {
@@ -420,13 +620,14 @@ final class PresentationPlayer implements Stage.Listener {
         generation++;
     }
 
-    /// Крок рушія — на потоці кадрів: порахувати час, намалювати кадр, віддати головному потоку. Наступний
-    /// крок ставить головний потік, коли кадр віддано, — тож малювання, що не встигає, не накопичує черги.
+    /// Крок рушія — на потоці кадрів: порахувати час, намалювати кадр, віддати головному потоку. Поки перший кадр не в
+    /// залі, — по одному й час стоїть («primed»: повільний перший кадр не з'їдає анімацію); далі — два в роботі:
+    /// наступний малюється, поки попередній іде в зал. Малювання, що не встигає, черги не накопичує.
     private void loop(Job j, int gen) {
         if (gen != generation) return;
+        j.queued.set(false);
         long began = SystemClock.uptimeMillis();
         if (!j.prepared) {
-            // Годинник переходу запускається з ПЕРШОГО показаного кадру, а не з прохання: поки готуються картинки, час не йде.
             try {
                 if (j.prepare != null) j.prepare.run();
             } catch (Throwable e) {
@@ -438,10 +639,11 @@ final class PresentationPlayer implements Stage.Listener {
                 return;
             }
             j.prepared = true;
-            j.started = SystemClock.uptimeMillis();
-            began = j.started;
+            if (gen != generation) return;
+            began = SystemClock.uptimeMillis();
         }
-        double time = (began - j.started) / 1000.0;
+        final boolean primed = j.primed;
+        double time = primed ? (began - j.started) / 1000.0 : 0;
         double progress = Double.isInfinite(j.duration) ? 0 : Math.min(1, time / j.duration);
 
         // Команди звуку й відео, чий час настав.
@@ -470,8 +672,11 @@ final class PresentationPlayer implements Stage.Listener {
         final Bitmap result = image;
         final boolean finishing = progress >= 1;
         final long spent = SystemClock.uptimeMillis() - began;
-        if (j.kind != WATCH) tune(spent);
+        if (j.kind != WATCH && primed) tune(spent);
+        lastFrameMs = spent;
+        j.inFlight.incrementAndGet();
         main.post(() -> {
+            j.inFlight.decrementAndGet();
             if (gen != generation) return;
             // Зал став чужим — гасимо все.
             if (Stage.live != lastDelivered) {
@@ -479,6 +684,10 @@ final class PresentationPlayer implements Stage.Listener {
                 return;
             }
             if (result != null) deliverFrame(result);
+            if (!j.primed) {
+                j.started = SystemClock.uptimeMillis();
+                j.primed = true;
+            }
             if (finishing) {
                 Runnable done = j.finish;
                 cancelJob();
@@ -494,10 +703,14 @@ final class PresentationPlayer implements Stage.Listener {
                     return;
                 }
             }
-            long period = j.kind == WATCH ? WATCH_MS : PERIOD_MS;
-            worker().postDelayed(() -> loop(j, gen), Math.max(0, period - spent));
+            // Потік кадрів не поставив наступного сам (перший кадр чи два вже в роботі) — ставимо тут.
+            schedule(j, gen, spent);
         });
+        if (!finishing && primed && j.kind != WATCH && j.inFlight.get() < IN_FLIGHT) schedule(j, gen, spent);
     }
+
+    /// Скільки мілісекунд малювався останній кадр — для перевірок.
+    volatile long lastFrameMs;
 
     private void tune(long ms) {
         averageMs = averageMs == 0 ? ms : averageMs * 0.6 + ms * 0.4;
@@ -556,6 +769,35 @@ final class PresentationPlayer implements Stage.Listener {
         lastBitmap = image;
         framesDelivered++;
         Stage.update(s);
+    }
+
+    /// Точний кадр поточного стану (як мініатюра) — малюється на потоці кадрів і йде в зал, якщо за цей час нічого не
+    /// змінилося. Головний потік не чекає.
+    private void deliverExact() {
+        if (deck == null) return;
+        final int mark = epoch;
+        final Pptx d = deck;
+        final int at = index, done = completed;
+        final Pptx.SlideData slide = d.slideData(at);
+        if (slide == null) return;
+        worker().post(() -> {
+            if (mark != epoch) return;
+            Map<Integer, Bitmap> overlays = new HashMap<>();
+            for (Map.Entry<Integer, PptxMedia> item : embedded.entrySet()) {
+                Bitmap frame = item.getValue().hasVideo ? item.getValue().frame() : null;
+                if (frame != null) overlays.put(item.getKey(), frame);
+            }
+            PptxFx.Playback state = PptxFx.state(slide.timeline, d.frames(slide), done, -1, 0);
+            Bitmap image = d.render(at, FRAME, state, overlays, null);
+            main.post(() -> {
+                if (mark != epoch || deck != d || (job != null && job.kind != WATCH)) return;
+                if (Stage.live != lastDelivered) {
+                    stop();
+                    return;
+                }
+                if (image != null) deliverSettled(image);
+            });
+        });
     }
 
     /// Нерухомий слайд у стані `completed` кроків — малюється на потоці кадрів, головний потік не чекає.
@@ -664,6 +906,9 @@ final class PresentationPlayer implements Stage.Listener {
             stop();
             return;
         }
-        if (!embedded.isEmpty()) main.postDelayed(guard, 500);
+        // Ролик заграв уже після того, як слайд став (точний кадр кроку тепер малюється у фоні, і стеження починається
+        // раніше, ніж ролик устигає запуститись) — стежимо за ним кадрами.
+        if (job == null && watchVideo()) return;
+        if (!embedded.isEmpty()) main.postDelayed(guard, guardDelay());
     }
 }

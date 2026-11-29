@@ -22,6 +22,12 @@ import java.util.Map;
 ///   adb shell am start -n ua.church.slovo.android/.MainActivity --es probe "fxcheck:/шлях/fx-effects.pptx"
 ///
 /// Показ у залі (кадри, звук, відео) цією перевіркою не міряється — це робить tools/check-pptx-fx.py через Probe.
+///
+/// Той самий вхід (`fxcheck:`) з приставкою — інші перевірки (29.11, правила показу й швидкі кадри, як на Mac):
+///   fxcheck:hall:<fx-effects.pptx> — у залі: крок анімації йде кадрами, проміжні кадри не пересобирають виводи;
+///   fxcheck:rules:<правила.pptx>   — правила показу з файла (час слайдів, схований слайд, по колу) і «Вручну»;
+///   fxcheck:bench:<файл.pptx>[|<слайди через кому>] — заміри: старий шлях (увесь слайд щокадру) проти плану.
+/// Рядки JSON — {"fxcheck": назва, "ok", "detail"} (bench — {"fxbench": …}), наприкінці {"fxcheckDone", "passed", "failed"}.
 final class PptxCheck {
 
     private PptxCheck() { }
@@ -37,12 +43,15 @@ final class PptxCheck {
     }
 
     /// Запуск у фоні: малювання на головному потоці було б завислим.
-    static void run(String path) {
+    static void run(String argument) {
         new Thread(() -> {
             passed = 0;
             failed = 0;
             try {
-                body(new Pptx(new File(path)));
+                if (argument.startsWith("hall:")) hall(argument.substring(5));
+                else if (argument.startsWith("rules:")) rules(argument.substring(6));
+                else if (argument.startsWith("bench:")) bench(argument.substring(6));
+                else body(new Pptx(new File(argument)));
             } catch (Throwable e) {
                 check("Перевірка не дійшла до кінця", false, e.toString());
             }
@@ -160,7 +169,352 @@ final class PptxCheck {
         for (int i = 0; i < 4; i++) PptxTransitions.morph(deck, 1, 2, 0.3f + i * 0.1f, PresentationPlayer.FRAME, null, null, reuse);
         long morphMs = (System.nanoTime() - t0) / 1_000_000 / 4;
         check("Швидкість кадру 1920 (довідково)", ms < 2000 && morphMs < 4000, "слайд зі станом " + ms + " мс, кадр morph " + morphMs + " мс");
+
+        plans(deck, one, two, three);
         deck.close();
+    }
+
+    // MARK: Швидкі кадри (план кроку й morph), як на Mac (Diagnostics+PresentationEffects, compositorChecks)
+
+    private static void plans(Pptx deck, Pptx.SlideData one, Pptx.SlideData two, Pptx.SlideData three) {
+        int[] size = deck.size(1280);
+        int w = size[0], h = size[1];
+        Map<Integer, double[]> frames = deck.frames(one);
+        PptxPlan.Step plan = PptxPlan.Step.of(deck, one, 0, w, h), fly = PptxPlan.Step.of(deck, one, 1, w, h);
+        if (plan == null || fly == null) {
+            check("План кроку анімації складається", false, "плану немає");
+            return;
+        }
+        // Кінець кроку — той самий кадр, що й точне малювання; посередині — та сама поява й виліт.
+        Bitmap endExact = deck.render(0, 1280, PptxFx.state(one.timeline, frames, 1, -1, 0), null, null);
+        Bitmap endPlan = plan.frame(PptxFx.state(one.timeline, frames, 0, 0, 10), null, null);
+        PptxFx.Playback midState = PptxFx.state(one.timeline, frames, 1, 1, 0.25);
+        Bitmap midExact = deck.render(0, 1280, midState, null, null);
+        Bitmap midPlan = fly.frame(midState, null, null);
+        double endDiff = diff(endPlan, endExact), midDiff = diff(midPlan, midExact);
+        check("Кадр кроку з готових шарів — той самий, що й намальований увесь", endDiff < 0.002 && midDiff < 0.01,
+            f("кінець кроку: різниця %.4f, середина вильоту: %.4f; картинок фігур %d, щокадру %d, шарів %d", endDiff, midDiff, fly.sprites, fly.liveShapes, fly.stillLayers));
+
+        // Morph із готових картинок проти старого (кожна фігура щокадру).
+        PptxPlan.Morph morph = PptxPlan.Morph.of(deck, 1, 2, 1280, null, null);
+        Bitmap planMid = morph == null ? null : morph.frame(0.5f, null);
+        Bitmap oldMid = PptxTransitions.morph(deck, 1, 2, 0.5f, 1280, null, null, null);
+        double morphDiff = diff(planMid, oldMid);
+        check("Morph із готових картинок — той самий кадр", morphDiff < 0.02,
+            f("різниця посередині %.4f; картинок %d, щокадру %d", morphDiff, morph == null ? 0 : morph.spritePieces, morph == null ? 0 : morph.livePairs));
+
+        // Швидкість: кадр із плану проти всього слайда щокадру (1280×720, як на Mac; і 1920×1080 — довідково).
+        Bitmap[] reuse = {null, null};
+        double whole = millis(() -> reuse[0] = deck.render(0, 1280, midState, null, reuse[0]));
+        double planned = millis(() -> reuse[1] = fly.frame(midState, null, reuse[1]));
+        int[] big = deck.size(PresentationPlayer.FRAME);
+        PptxPlan.Step flyBig = PptxPlan.Step.of(deck, one, 1, big[0], big[1]);
+        Bitmap[] reuseBig = {null, null};
+        double whole1920 = millis(() -> reuseBig[0] = deck.render(0, PresentationPlayer.FRAME, midState, null, reuseBig[0]));
+        double planned1920 = flyBig == null ? -1 : millis(() -> reuseBig[1] = flyBig.frame(midState, null, reuseBig[1]));
+        check("Кадр кроку з плану не довший за 33 мс (30 кадрів на секунду)", planned < 33,
+            f("1280×720: план %.1f мс, увесь слайд %.1f мс; 1920×1080: план %.1f мс (готувався %d мс), увесь слайд %.1f мс",
+                planned, whole, planned1920, flyBig == null ? -1 : flyBig.buildMs, whole1920));
+    }
+
+    /// Середній час однієї роботи, мс: один прогрів і десять разів.
+    private static double millis(Runnable work) {
+        work.run();
+        long t0 = System.nanoTime();
+        for (int i = 0; i < 10; i++) work.run();
+        return (System.nanoTime() - t0) / 1e6 / 10;
+    }
+
+    // MARK: Головний потік і вкладка «Презентація» (для перевірок у залі)
+
+    private static MainActivity activity() {
+        MainActivity a = MainActivity.self;
+        if (a == null) throw new IllegalStateException("немає вікна програми");
+        return a;
+    }
+
+    /// Зробити на головному потоці й дочекатися.
+    private static void onMain(Runnable work) {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        activity().main.post(() -> {
+            try {
+                work.run();
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    /// Відкрити файл у вкладці «Презентація» і дочекатися, доки він відкриється.
+    private static boolean open(String path) {
+        MainActivity a = activity();
+        String name = new File(path).getName();
+        onMain(() -> {
+            a.openTab(a.deck);
+            a.deck.probe(path);
+        });
+        long until = android.os.SystemClock.uptimeMillis() + 20000;
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            String[] now = {""};
+            onMain(() -> now[0] = a.deck.openedName());
+            if (now[0].equals(name)) return true;
+            sleep(100);
+        }
+        return false;
+    }
+
+    /// Показати в залі сторінку (з 0) і дочекатися, доки вона там стане.
+    private static boolean showPage(int page) {
+        MainActivity a = activity();
+        onMain(() -> a.deck.probePage(page));
+        long until = android.os.SystemClock.uptimeMillis() + 10000;
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            boolean[] live = {false};
+            onMain(() -> live[0] = a.liveSource == a.deck && a.deck.pageIndex() == page && Stage.live != null);
+            if (live[0]) return true;
+            sleep(40);
+        }
+        return false;
+    }
+
+    private static int page() {
+        int[] at = {-1};
+        onMain(() -> at[0] = activity().deck.pageIndex());
+        return at[0];
+    }
+
+    // MARK: У залі: кадри кроку й пересборки виводів
+
+    /// Крок анімації в залі йде кадрами, а проміжні кадри не пересобирають виводи (лише кінцевий) — як на Mac.
+    private static void hall(String path) {
+        MainActivity a = activity();
+        boolean savedEffects = PresentationPlayer.effects(), savedAuto = PresentationPlayer.autoAdvance();
+        try {
+            Prefs.put(PresentationPlayer.EFFECTS, true);
+            if (!open(path) || !showPage(0)) {
+                check("Пробна презентація показалась у залі", false, "не відкрилась чи не стала в зал");
+                return;
+            }
+            sleep(2500);   // ефект зали й підготовка наступного кроку наперед
+            int full0 = Stage.fullChanges, frames0 = Stage.frameChanges;
+            Slide[] last = {Stage.live};
+            int[] distinct = {0};
+            long[] span = {0, 0};   // перший і останній кадр анімації, uptimeMillis
+            long clicked = android.os.SystemClock.uptimeMillis();
+            onMain(() -> a.stepLive(1));
+            long until = clicked + 1500;
+            while (android.os.SystemClock.uptimeMillis() < until) {
+                onMain(() -> {
+                    if (Stage.live != last[0]) {
+                        last[0] = Stage.live;
+                        if (Stage.live != null && Stage.live.frame) {
+                            distinct[0]++;
+                            long now = android.os.SystemClock.uptimeMillis();
+                            if (span[0] == 0) span[0] = now;
+                            span[1] = now;
+                        }
+                    }
+                });
+                sleep(8);
+            }
+            int rebuilds = Stage.fullChanges - full0, frames = Stage.frameChanges - frames0;
+            check("Крок анімації йде кадрами в зал", frames >= 8,
+                "за крок (0,5 с) у зал прийшло " + frames + " кадрів (побачено " + distinct[0] + "; чекали не менше восьми, як на Mac); перший кадр через "
+                    + (span[0] == 0 ? -1 : span[0] - clicked) + " мс після клацання, кадри йшли " + (span[1] - span[0]) + " мс; кадр плану "
+                    + a.deck.player.lastFrameMs + " мс");
+            check("Проміжні кадри не пересобирають виводи", rebuilds <= 2 && frames >= 8,
+                "повних змін зали за крок: " + rebuilds + " на " + frames + " кадрів (чекали не більше двох; проміжні кадри — лише в шари зали й NDI)");
+            onMain(a::hideHall);
+        } finally {
+            Prefs.put(PresentationPlayer.EFFECTS, savedEffects);
+            Prefs.put(PresentationPlayer.AUTO, savedAuto);
+        }
+    }
+
+    // MARK: Правила показу з файла
+
+    /// Які слайди побували у вкладці (номери з одиниці), поки не набереться `enough` чи не мине `ms`.
+    private static List<Integer> visited(long ms, int enough) {
+        List<Integer> seen = new ArrayList<>();
+        long until = android.os.SystemClock.uptimeMillis() + ms;
+        while (android.os.SystemClock.uptimeMillis() < until && seen.size() < enough) {
+            int number = page() + 1;
+            if (seen.isEmpty() || seen.get(seen.size() - 1) != number) seen.add(number);
+            sleep(20);
+        }
+        return seen;
+    }
+
+    /// Правила показу з файла в залі: слайд міняється сам за своїм часом, схований минається, після останнього — перший
+    /// (по колу); «Вручну» це вимикає; при вимкнених ефектах час слайдів усе одно діє. Пробний файл — tools/make-rules-pptx.py
+    /// (чотири слайди, другий схований, у presProps — «по колу»; час слайда — як на Mac, 0,4 с, чи довший для емулятора).
+    private static void rules(String path) throws Exception {
+        Pptx parsed = new Pptx(new File(path));
+        StringBuilder times = new StringBuilder();
+        boolean sameTime = true;
+        double first = parsed.slideData(0).transition.advanceAfter;
+        for (int i = 0; i < parsed.count(); i++) {
+            double t = parsed.slideData(i).transition.advanceAfter;
+            times.append(i == 0 ? "" : ", ").append(f("%.1f", t));
+            if (Math.abs(t - first) > 1e-6 || t <= 0) sameTime = false;
+        }
+        boolean ok = parsed.count() == 4 && parsed.show.loop && parsed.show.useTimings && parsed.hidden(1) && !parsed.hidden(0) && sameTime;
+        check("Правила показу розібрано (по колу, час слайдів, схований слайд)", ok,
+            "по колу: " + parsed.show.loop + ", час: " + parsed.show.useTimings + ", схований другий: " + parsed.hidden(1) + ", час слайдів: " + times);
+        check("Навігація за правилами: далі минає схований, після останнього — перший",
+            parsed.nextShown(0, true) == 2 && parsed.nextShown(3, true) == 0 && parsed.nextShown(3, false) == -1 && parsed.previousShown(2) == 0,
+            "після 1 → " + (parsed.nextShown(0, true) + 1) + ", після 4 по колу → " + (parsed.nextShown(3, true) + 1) + ", без кола → " + parsed.nextShown(3, false)
+                + ", перед 3 → " + (parsed.previousShown(2) + 1));
+        parsed.close();
+        long slideMs = Math.round(first * 1000);
+        // На слайд: час слайда, ефект зали (700 мс за умовчанням) і запас на малювання під навантаженням.
+        long perSlide = slideMs + Prefs.i("effectMs", HallView.DEFAULT_MS) + 2500;
+
+        MainActivity a = activity();
+        boolean savedEffects = PresentationPlayer.effects(), savedAuto = PresentationPlayer.autoAdvance();
+        try {
+            if (!open(path)) {
+                check("Презентація з правилами показу відкривається", false, "не відкрилась за 20 с");
+                return;
+            }
+            // Правила файла діють самі: 1 → 3 (2 схований) → 4 → 1 (по колу).
+            Prefs.put(PresentationPlayer.EFFECTS, true);
+            Prefs.put(PresentationPlayer.AUTO, true);
+            boolean shown = showPage(0);
+            boolean pending = false;
+            String caption = "";
+            long until = android.os.SystemClock.uptimeMillis() + perSlide;
+            while (shown && android.os.SystemClock.uptimeMillis() < until && !pending) {
+                boolean[] p = {false};
+                String[] c = {""};
+                onMain(() -> {
+                    p[0] = a.deck.autoPending();
+                    c[0] = a.deck.caption();
+                });
+                pending = p[0];
+                caption = c[0];
+                if (!pending) sleep(20);
+            }
+            List<Integer> order = visited(perSlide * 4, 4);
+            check("Слайди йдуть самі за часом із файла, схований минається, по колу",
+                pending && order.equals(java.util.Arrays.asList(1, 3, 4, 1)),
+                "у залі побували " + order + " (чекали [1, 3, 4, 1]); таймер стояв: " + (pending ? "так" : "ні"));
+            String marker = W.t("далі само через %d с");
+            marker = marker.substring(0, marker.indexOf('%')).trim();
+            check("Підпис каже, що слайд зміниться сам", caption.contains(marker), "«" + caption.replace('\n', ' ') + "»");
+            onMain(a::hideHall);
+            sleep(600);
+
+            // «Вручну»: час слайдів не діє.
+            Prefs.put(PresentationPlayer.AUTO, false);
+            showPage(0);
+            List<Integer> manualOrder = visited(slideMs + 2500, 2);
+            boolean[] manualPending = {true};
+            onMain(() -> manualPending[0] = a.deck.autoPending());
+            check("«Вручну» — слайд стоїть, поки не клацнуть", manualOrder.equals(java.util.Collections.singletonList(1)) && !manualPending[0],
+                "у залі побували " + manualOrder + " (чекали [1]); таймер: " + (manualPending[0] ? "стоїть" : "немає"));
+            // Клацання «далі» вручну теж минає схований слайд.
+            onMain(() -> a.stepLive(1));
+            sleep(300);
+            int afterClick = page() + 1;
+            check("«Далі» минає схований слайд", afterClick == 3, "після клацання на слайді " + afterClick + " (чекали 3)");
+            onMain(a::hideHall);
+            sleep(600);
+
+            // Ефекти вимкнено, правила файла — ні: слайди все одно йдуть за часом.
+            Prefs.put(PresentationPlayer.EFFECTS, false);
+            Prefs.put(PresentationPlayer.AUTO, true);
+            showPage(0);
+            List<Integer> plainOrder = visited(perSlide * 2, 2);
+            check("Без ефектів час слайдів із файла теж діє", plainOrder.size() >= 2 && plainOrder.get(0) == 1 && plainOrder.get(1) == 3,
+                "у залі побували " + plainOrder + " (чекали початок [1, 3])");
+            onMain(a::hideHall);
+        } finally {
+            Prefs.put(PresentationPlayer.EFFECTS, savedEffects);
+            Prefs.put(PresentationPlayer.AUTO, savedAuto);
+        }
+    }
+
+    // MARK: Заміри
+
+    private static void bench(String argument) throws Exception {
+        int bar = argument.indexOf('|');
+        String path = bar < 0 ? argument : argument.substring(0, bar);
+        Pptx deck = new Pptx(new File(path));
+        List<Integer> wanted = new ArrayList<>();
+        if (bar >= 0) for (String part : argument.substring(bar + 1).split(",")) if (!part.trim().isEmpty()) wanted.add(Integer.parseInt(part.trim()));
+        if (wanted.isEmpty()) for (int i = 1; i <= deck.count(); i++) wanted.add(i);
+        int side = PresentationPlayer.FRAME;
+        int[] size = deck.size(side);
+        bench("файл", new File(path).getName() + ", слайдів " + deck.count() + ", кадр " + size[0] + "×" + size[1]);
+        // Скільки коштує процесору одна картинка на весь кадр: непрозора, із прозорістю 0,5 і ще й зі зсувом на півточки
+        // (на Mac CoreGraphics — 25 і 18–38 мс; звідти там відеокарта).
+        {
+            Bitmap layer = deck.render(0, side, null, null, null), frame = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(frame);
+            Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            double opaque = millis(() -> c.drawBitmap(layer, 0, 0, null));
+            p.setAlpha(128);
+            double half = millis(() -> c.drawBitmap(layer, 0, 0, p));
+            double shifted = millis(() -> c.drawBitmap(layer, 0.5f, 0.5f, p));
+            bench("складання процесором", f("картинка на весь кадр: непрозора %.1f мс, з прозорістю 0,5 — %.1f мс, ще й зі зсувом на півточки — %.1f мс",
+                opaque, half, shifted));
+        }
+        for (int number : wanted) {
+            Pptx.SlideData slide = deck.slideData(number - 1);
+            if (slide == null) continue;
+            Bitmap[] reuse = {null, null};
+            double still = millis(() -> reuse[0] = deck.render(number - 1, side, null, null, reuse[0]));
+            bench("слайд " + number, f("нерухомий кадр %.1f мс", still));
+            Map<Integer, double[]> frames = deck.frames(slide);
+            for (int index = 0; index < Math.min(3, slide.timeline.steps.size()); index++) {
+                double half = slide.timeline.steps.get(index).duration() / 2;
+                PptxFx.Playback middle = PptxFx.state(slide.timeline, frames, index, index, half);
+                double old = millis(() -> reuse[0] = deck.render(number - 1, side, middle, null, reuse[0]));
+                PptxPlan.Step plan = PptxPlan.Step.of(deck, slide, index, size[0], size[1]);
+                if (plan == null) continue;
+                double planned = millis(() -> reuse[1] = plan.frame(middle, null, reuse[1]));
+                PptxFx.Playback end = PptxFx.state(slide.timeline, frames, index, index, half * 2 + 1);
+                Bitmap exact = deck.render(number - 1, side, PptxFx.state(slide.timeline, frames, index + 1, -1, 0), null, null);
+                PptxFx.Playback early = PptxFx.state(slide.timeline, frames, index, index, half * 0.6);
+                bench("слайд " + number + ", крок " + (index + 1), f("увесь слайд щокадру %.1f мс; план %.1f мс (готувався %d мс; картинок %d, щокадру %d, шарів %d); "
+                        + "кінець: план проти точного %.4f; 30 %%: %.4f", old, planned, plan.buildMs, plan.sprites, plan.liveShapes, plan.stillLayers,
+                    diff(plan.frame(end, null, null), exact), diff(plan.frame(early, null, null), deck.render(number - 1, side, early, null, null))));
+                plan.release();
+            }
+            if (number > 1 && slide.transition.kind == PptxFx.Transition.MORPH) {
+                int from = number - 2, to = number - 1;
+                double old = millis(() -> reuse[0] = PptxTransitions.morph(deck, from, to, 0.5f, side, null, null, reuse[0]));
+                PptxPlan.Morph morph = PptxPlan.Morph.of(deck, from, to, side, null, null);
+                if (morph == null) continue;
+                double planned = millis(() -> reuse[1] = morph.frame(0.5f, reuse[1]));
+                StringBuilder diffs = new StringBuilder();
+                for (float t : new float[] {0.25f, 0.5f, 0.75f}) {
+                    diffs.append(diffs.length() == 0 ? "" : ", ").append(f("%.0f %% — %.4f", t * 100, diff(morph.frame(t, null), PptxTransitions.morph(deck, from, to, t, side, null, null, null))));
+                }
+                bench("morph " + (number - 1) + "→" + number, f("старий кадр %.1f мс; план %.1f мс (готувався %d мс; картинок %d, щокадру пар %d); план проти старого: %s",
+                    old, planned, morph.buildMs, morph.spritePieces, morph.livePairs, diffs));
+                morph.release();
+            }
+        }
+        deck.close();
+    }
+
+    private static void bench(String name, String detail) {
+        try {
+            Log.i("SlovoProbe", new JSONObject().put("fxbench", name).put("detail", detail).toString());
+        } catch (Exception ignored) { }
     }
 
     // MARK: Таблиці, діаграми й SmartArt

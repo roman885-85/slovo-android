@@ -149,34 +149,7 @@ final class PptxTransitions {
                 continue;
             }
             Pptx.Shape before = oldShapes.get(oldIndexOfIt);
-            Pptx.Shape fromShape = before.copy(), toShape = shape.copy();
-            RectF frame = lerp(before.frame, shape.frame, t);
-            float rotation = lerpAngle(before.rotation, shape.rotation, t);
-            float[] crop = {lerp(before.cropL, shape.cropL, t), lerp(before.cropT, shape.cropT, t), lerp(before.cropR, shape.cropR, t), lerp(before.cropB, shape.cropB, t)};
-            for (Pptx.Shape s : new Pptx.Shape[] {fromShape, toShape}) {
-                s.frame = new RectF(frame);
-                s.rotation = rotation;
-                s.cropL = crop[0];
-                s.cropT = crop[1];
-                s.cropR = crop[2];
-                s.cropB = crop[3];
-            }
-            if (sameLook(before, shape, oldText[oldIndexOfIt], newText[index])) {
-                // Колір заливки пливе між двома значеннями.
-                if (before.fill.kind == Pptx.FILL_SOLID && shape.fill.kind == Pptx.FILL_SOLID) {
-                    Pptx.Fill mixed = new Pptx.Fill();
-                    mixed.kind = Pptx.FILL_SOLID;
-                    mixed.color = mix(before.fill.color, shape.fill.color, t);
-                    toShape.fill = mixed;
-                }
-                layers.add(new Pptx.Layer(toShape, new PptxFx.ShapeState()));
-            } else {
-                PptxFx.ShapeState out = new PptxFx.ShapeState(), into2 = new PptxFx.ShapeState();
-                out.opacity = 1 - t;
-                into2.opacity = t;
-                layers.add(new Pptx.Layer(fromShape, out));
-                layers.add(new Pptx.Layer(toShape, into2));
-            }
+            layers.addAll(morphLayers(before, shape, sameLook(before, shape, oldText[oldIndexOfIt], newText[index]), t));
         }
         Bitmap bitmap = into != null && into.getWidth() == w && into.getHeight() == h && into.isMutable() ? into : Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         List<Pptx.Fill> backgrounds = new ArrayList<>();
@@ -188,8 +161,43 @@ final class PptxTransitions {
         return bitmap;
     }
 
+    /// Шари однієї пари на частці `t`: рамка, поворот і обрізка пливуть; однаковий вигляд — один шар (колір заливки
+    /// пливе), інакше стара розчиняється в нову. Спільне для старого кадру morph і для плану (`PptxPlan.Morph`).
+    static List<Pptx.Layer> morphLayers(Pptx.Shape before, Pptx.Shape shape, boolean same, float t) {
+        List<Pptx.Layer> layers = new ArrayList<>(2);
+        Pptx.Shape fromShape = before.copy(), toShape = shape.copy();
+        RectF frame = lerp(before.frame, shape.frame, t);
+        float rotation = lerpAngle(before.rotation, shape.rotation, t);
+        float[] crop = {lerp(before.cropL, shape.cropL, t), lerp(before.cropT, shape.cropT, t), lerp(before.cropR, shape.cropR, t), lerp(before.cropB, shape.cropB, t)};
+        for (Pptx.Shape s : new Pptx.Shape[] {fromShape, toShape}) {
+            s.frame = new RectF(frame);
+            s.rotation = rotation;
+            s.cropL = crop[0];
+            s.cropT = crop[1];
+            s.cropR = crop[2];
+            s.cropB = crop[3];
+        }
+        if (same) {
+            // Колір заливки пливе між двома значеннями.
+            if (before.fill.kind == Pptx.FILL_SOLID && shape.fill.kind == Pptx.FILL_SOLID) {
+                Pptx.Fill mixed = new Pptx.Fill();
+                mixed.kind = Pptx.FILL_SOLID;
+                mixed.color = mix(before.fill.color, shape.fill.color, t);
+                toShape.fill = mixed;
+            }
+            layers.add(new Pptx.Layer(toShape, new PptxFx.ShapeState()));
+        } else {
+            PptxFx.ShapeState out = new PptxFx.ShapeState(), in = new PptxFx.ShapeState();
+            out.opacity = 1 - t;
+            in.opacity = t;
+            layers.add(new Pptx.Layer(fromShape, out));
+            layers.add(new Pptx.Layer(toShape, in));
+        }
+        return layers;
+    }
+
     /// Що на екрані: те, чого там немає (ще не з'явилося ефектом, значок звуку), у перетіканні не бере участі.
-    private static List<Pptx.Shape> shown(Pptx.SlideData slide, PptxFx.Playback state) {
+    static List<Pptx.Shape> shown(Pptx.SlideData slide, PptxFx.Playback state) {
         Set<Integer> hidden = slide.timeline.hiddenMedia();
         List<Pptx.Shape> result = new ArrayList<>();
         for (Pptx.Shape shape : slide.shapes) {
@@ -266,32 +274,32 @@ final class PptxTransitions {
     }
 
     /// Чи однаковий вигляд (картинка, текст) — тоді досить одного шару, а не перетікання двох.
-    private static boolean sameLook(Pptx.Shape a, Pptx.Shape b, String ta, String tb) {
+    static boolean sameLook(Pptx.Shape a, Pptx.Shape b, String ta, String tb) {
         if (!ta.equals(tb)) return false;
         if (a.fill.kind == Pptx.FILL_PICTURE && b.fill.kind == Pptx.FILL_PICTURE) return a.fill.part != null && a.fill.part.equals(b.fill.part);
         return a.fill.kind == b.fill.kind && a.fill.kind != Pptx.FILL_PICTURE;
     }
 
-    private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
+    static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
-    private static RectF lerp(RectF a, RectF b, float t) {
+    static RectF lerp(RectF a, RectF b, float t) {
         return new RectF(lerp(a.left, b.left, t), lerp(a.top, b.top, t), lerp(a.right, b.right, t), lerp(a.bottom, b.bottom, t));
     }
 
     /// Поворот найкоротшим шляхом.
-    private static float lerpAngle(float a, float b, float t) {
+    static float lerpAngle(float a, float b, float t) {
         float delta = (b - a) % 360f;
         if (delta > 180f) delta -= 360f;
         if (delta < -180f) delta += 360f;
         return a + delta * t;
     }
 
-    private static int mix(int a, int b, float t) {
+    static int mix(int a, int b, float t) {
         return Color.argb(Math.round(lerp(Color.alpha(a), Color.alpha(b), t)), Math.round(lerp(Color.red(a), Color.red(b), t)),
             Math.round(lerp(Color.green(a), Color.green(b), t)), Math.round(lerp(Color.blue(a), Color.blue(b), t)));
     }
 
-    private static double colorDistance(int a, int b) {
+    static double colorDistance(int a, int b) {
         double dr = (Color.red(a) - Color.red(b)) / 255.0, dg = (Color.green(a) - Color.green(b)) / 255.0, db = (Color.blue(a) - Color.blue(b)) / 255.0;
         return Math.sqrt(dr * dr + dg * dg + db * db) / Math.sqrt(3);
     }

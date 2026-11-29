@@ -458,10 +458,10 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
                 int index = codec.dequeueOutputBuffer(info, 20_000);
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat out = codec.getOutputFormat();
-                    if (out.containsKey("csd-0") && out.containsKey("csd-1")) {
-                        sps = strip(bytes(out.getByteBuffer("csd-0")));
-                        pps = strip(bytes(out.getByteBuffer("csd-1")));
-                        ts.parameters(sps, pps);
+                    // Звично csd-0 = SPS, csd-1 = PPS; буває й обидва в csd-0 (тоді csd-1 немає) — беремо, що є.
+                    if (!inbandOnly) {
+                        if (out.containsKey("csd-0")) learn(bytes(out.getByteBuffer("csd-0")));
+                        if (out.containsKey("csd-1")) learn(bytes(out.getByteBuffer("csd-1")));
                     }
                     continue;
                 }
@@ -473,17 +473,27 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
                     buffer.get(data, 0, info.size);
                 }
                 codec.releaseOutputBuffer(index, false);
+                boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                 if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                    for (int[] n : TsMuxer.nals(data)) {
-                        int type = data[n[0]] & 0x1F;
-                        if (type == 7) sps = java.util.Arrays.copyOfRange(data, n[0], n[0] + n[1]);
-                        if (type == 8) pps = java.util.Arrays.copyOfRange(data, n[0], n[0] + n[1]);
+                    if (inbandOnly) {
+                        // Стенд: кодер, що дає SPS/PPS лише всередині ключових кадрів (як телефон власника) — несемо їх туди.
+                        heldConfig = data;
+                        continue;
                     }
-                    if (sps != null && pps != null) ts.parameters(sps, pps);
-                    continue;
+                    learn(data);
+                    if (!hasSlice(data)) continue;
                 }
                 if (data.length == 0) continue;
-                deliver(data, info.presentationTimeUs, (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0);
+                if (key && heldConfig != null) {
+                    byte[] joined = new byte[heldConfig.length + data.length];
+                    System.arraycopy(heldConfig, 0, joined, 0, heldConfig.length);
+                    System.arraycopy(data, 0, joined, heldConfig.length, data.length);
+                    data = joined;
+                }
+                // Деякі кодери (Xiaomi власника, 29.11) не дають SPS/PPS ні окремим буфером, ні в форматі — лише в
+                // ключових кадрах. Без них RTSP не може описати потік (DESCRIBE → 503): беремо звідти.
+                if (key) learn(data);
+                deliver(data, info.presentationTimeUs, key);
             }
         } catch (Throwable e) {
             if (running) {
@@ -721,11 +731,43 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
     }
 
     /// NAL без стартового коду.
-    private static byte[] strip(byte[] nal) {
-        int at = 0;
-        while (at < nal.length && nal[at] == 0) at++;
-        if (at < nal.length && nal[at] == 1) at++;
-        return java.util.Arrays.copyOfRange(nal, at, nal.length);
+    /// Стенд (`prefb:liveInband=true`): удавати кодер, що віддає SPS/PPS лише в ключових кадрах.
+    private final boolean inbandOnly = Prefs.b("liveInband", false);
+    private byte[] heldConfig;
+
+    /// SPS і PPS з будь-якого місця: опис формату (csd-0/csd-1), буфер налаштування чи сам ключовий кадр.
+    /// Буфер без стартових кодів — це один NAL.
+    private void learn(byte[] data) {
+        if (data == null || data.length == 0) return;
+        java.util.List<int[]> nals = TsMuxer.nals(data);
+        if (nals.isEmpty()) {
+            nals = new java.util.ArrayList<>();
+            nals.add(new int[] {0, data.length});
+        }
+        boolean fresh = false;
+        for (int[] n : nals) {
+            if (n[1] <= 0) continue;
+            int type = data[n[0]] & 0x1F;
+            if (type != 7 && type != 8) continue;
+            byte[] unit = java.util.Arrays.copyOfRange(data, n[0], n[0] + n[1]);
+            if (type == 7 && !java.util.Arrays.equals(unit, sps)) {
+                sps = unit;
+                fresh = true;
+            } else if (type == 8 && !java.util.Arrays.equals(unit, pps)) {
+                pps = unit;
+                fresh = true;
+            }
+        }
+        if (fresh && sps != null && pps != null) ts.parameters(sps, pps);
+    }
+
+    /// Чи є в буфері сам кадр (NAL 1 чи 5), а не лише налаштування.
+    private static boolean hasSlice(byte[] data) {
+        for (int[] n : TsMuxer.nals(data)) {
+            int type = data[n[0]] & 0x1F;
+            if (n[1] > 0 && (type == 1 || type == 5)) return true;
+        }
+        return false;
     }
 
     // MARK: Стан
