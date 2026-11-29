@@ -259,19 +259,33 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     ///
     /// «Налаштування» → «Розкладка екрана»: **Авто** (планшет — коротша сторона від 600 dp, у будь-якому положенні;
     /// телефон лежачи — як і раніше, коли екран широкий), **Телефон** (завжди одна колонка) чи **Планшет**
-    /// (розділи, список і зал поруч, якщо ширини вистачає).
+    /// (завжди: розділи стовпчиком ліворуч; зал поруч зі списком, якщо ширини вистачає, інакше — над списком).
+    ///
+    /// Раніше «Планшет» діяв лише від 480 dp ширини — на телефоні стоячи (360 dp) перемикач нічого не міняв.
     private boolean wide() {
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
         float w = m.widthPixels / m.density, h = m.heightPixels / m.density;
         int mode = Prefs.i("layoutMode", 0);
         if (mode == 1) return false;
-        if (mode == 2) return w >= 480;
+        if (mode == 2) return true;
         boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600 && w >= 600;
         return tablet || w >= 640 && w > h * 1.15f;
     }
 
-    /// Чи зараз широка розкладка — вкладки питають, щоб ставити списки поруч.
-    boolean isWide() { return wide(); }
+    /// Зал (картки й кнопки показу) — праворуч від списку: стовпчик розділів, список і зал поруч уміщаються.
+    /// Ні — зал стоїть над списком, як на телефоні (планшетна розкладка на вузькому екрані).
+    private boolean beside() { return wide() && widthDp() >= 560; }
+
+    /// Чи список має широке місце — вкладки питають, щоб ставити списки поруч.
+    boolean isWide() { return beside(); }
+
+    /// Чи зараз планшетна розкладка (стовпчик розділів ліворуч) — для підпису в налаштуваннях.
+    boolean isTablet() { return wide(); }
+
+    private float widthDp() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return m.widthPixels / m.density;
+    }
 
     private float heightDp() {
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
@@ -280,14 +294,14 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
 
     /// Скласти вікно наново: під поворот, розмір, масштаб і мову.
     void buildShell() {
-        boolean wide = wide();
+        boolean wide = wide(), beside = beside();
         LinearLayout root = Ui.col(this);
         root.setBackgroundColor(Ui.BG);
         root.setFitsSystemWindows(true);
         content = new FrameLayout(this);
         nav = wide ? Ui.col(this) : Ui.row(this);
         nav.setBackgroundColor(0xFF10141B);
-        LinearLayout stage = buildStage(wide);
+        LinearLayout stage = buildStage(beside);
         stageView = stage;
 
         root.addView(topBar(), Ui.lp(Ui.FILL, Ui.dp(wide ? 52 : 44), 0));
@@ -320,10 +334,18 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
             rail.setBackgroundColor(0xFF10141B);
             rail.setVerticalScrollBarEnabled(false);
             rail.addView(nav);
-            body.addView(rail, Ui.lp(Ui.dp(86), Ui.FILL, 0));
-            body.addView(content, Ui.lp(0, Ui.FILL, 1.5f));
-            stage.setBackgroundColor(0xFF0E1218);
-            body.addView(stage, Ui.lp(0, Ui.FILL, 1f));
+            body.addView(rail, Ui.lp(Ui.dp(beside ? 86 : 76), Ui.FILL, 0));
+            if (beside) {
+                body.addView(content, Ui.lp(0, Ui.FILL, 1.5f));
+                stage.setBackgroundColor(0xFF0E1218);
+                body.addView(stage, Ui.lp(0, Ui.FILL, 1f));
+            } else {
+                // Вузький екран у планшетній розкладці: зал над списком, розділи — стовпчиком ліворуч.
+                LinearLayout column = Ui.col(this);
+                column.addView(stage, Ui.lp(Ui.FILL, Ui.WRAP, 0));
+                column.addView(content, Ui.lp(Ui.FILL, 0, 1));
+                body.addView(column, Ui.lp(0, Ui.FILL, 1));
+            }
             root.addView(body, Ui.lp(Ui.FILL, 0, 1));
         } else {
             root.addView(stage, Ui.lp(Ui.FILL, Ui.WRAP, 0));
@@ -364,10 +386,25 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         // Дотик — хто саме підключений (адреси, протоколи); налаштування — кнопкою внизу тієї сторінки.
         statusPill.setOnClickListener(v -> showWho());
         bar.addView(statusPill, Ui.lp(Ui.WRAP, Ui.dp(32), 0, 0, 0, 4, 0));
-        outputsBtn = Ui.iconButton(this, R.drawable.ic_cast, 0x00000000, () -> openTab(outputs));
+        // «Виводи» — кнопка з підписом, а не голий значок: власник не знав, що за нею — екран, куди йде показ
+        // (кабель, бездротові екрани, браузер, потік, NDI). Шестерня — звична й без підпису.
+        TextView out = Ui.label(this, "", 13.5f, Ui.TEXT);
+        out.setTypeface(Ui.MEDIUM);
+        out.setMaxLines(1);
+        out.setGravity(Gravity.CENTER_VERTICAL);
+        out.setPadding(Ui.dp(10), 0, Ui.dp(13), 0);
+        out.setText(Ui.withIcon(this, R.drawable.ic_cast, Ui.TEXT, 20, W.t("Виводи")));
+        out.setContentDescription(W.t("Виводи"));
+        out.setClickable(true);
+        out.setFocusable(true);
+        out.setOnClickListener(v -> openTab(outputs));
+        outputsBtn = out;
         settingsBtn = Ui.iconButton(this, R.drawable.ic_settings, 0x00000000, () -> openTab(settings));
-        bar.addView(outputsBtn, Ui.lp(Ui.dp(42), Ui.dp(42), 0));
+        bar.addView(outputsBtn, Ui.lp(Ui.WRAP, Ui.dp(36), 0, 0, 0, 4, 0));
         bar.addView(settingsBtn, Ui.lp(Ui.dp(42), Ui.dp(42), 0));
+        // На вузькому телефоні назва програми, стан і підписана кнопка «Виводи» разом не вміщаються — лишається знак.
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        if (m.widthPixels / m.density < 420) name.setVisibility(View.GONE);
         return bar;
     }
 
@@ -450,13 +487,14 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         View[] all = {textChip, freezeChip, autoChip, addChip, lookChip, fxChip, fold};
         // Один ряд, якщо стовпчик залу досить широкий (приблизно 60 dp на плитку); інакше — два (чотири й три).
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        float stageDp = wide ? (dm.widthPixels / dm.density - 86) / 2.5f : dm.widthPixels / dm.density;
+        // `wide` тут — зал поруч зі списком; у планшетній розкладці на вузькому екрані зал над списком, поруч зі стовпчиком розділів.
+        float stageDp = wide ? (dm.widthPixels / dm.density - 86) / 2.5f : dm.widthPixels / dm.density - (wide() ? 76 : 0);
         int perRow = stageDp >= 420 ? all.length : 4;
         for (int from = 0; from < all.length; from += perRow) {
             int end = Math.min(from + perRow, all.length);
             LinearLayout tools = Ui.row(this);
             for (int i = from; i < end; i++) {
-                tools.addView(all[i], Ui.lp(0, Ui.dp(wide() ? 56 : 52), 1, i == from ? 0 : 3, 0, i == end - 1 ? 0 : 3, 0));
+                tools.addView(all[i], Ui.lp(0, Ui.dp(beside() ? 56 : 52), 1, i == from ? 0 : 3, 0, i == end - 1 ? 0 : 3, 0));
             }
             toolsBox.addView(tools, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, from == 0 ? 0 : 6, 0, 0));
         }
@@ -556,7 +594,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     /// (там потрібне місце для довгих списків), поки їх не розгорнути кнопкою «Екрани».
     private boolean folded() {
         if (!Prefs.b("monitors", true)) return true;
-        return !wide() && (active == outputs || active == settings) && !openedHere();
+        return !beside() && (active == outputs || active == settings) && !openedHere();
     }
 
     private void applyFold() { applyFold(false); }
@@ -592,7 +630,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     /// Згорнути чи розгорнути картки «Далі» й «Зал» — коли на малому екрані потрібне місце для списку.
     private void toggleMonitors() {
         boolean f = folded();
-        if (!wide() && (active == outputs || active == settings) && Prefs.b("monitors", true)) {
+        if (!beside() && (active == outputs || active == settings) && Prefs.b("monitors", true)) {
             Prefs.put("monitorsHere", f);   // тут картки згорнуті самі — розгортаємо; вибір лишається, поки його не змінять
         } else {
             Prefs.put("monitors", f);
@@ -706,19 +744,41 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
             t.setMaxLines(1);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, Ui.dp(3), 0, 0);
+            if (rail) {
+                // Підпис у стовпчику — цілим словом: довгий («Налаштування», німецькі назви) — дрібніше, а не «Налаштуван».
+                float room = Ui.dp(beside() ? 86 - 12 : 76 - 12), need = t.getPaint().measureText(p.nav());
+                if (need > room) t.setTextSize(Math.max(8.5f, 11.5f * room / need));
+            }
             item.addView(t, Ui.lp(Ui.FILL, Ui.WRAP, 0));
             item.setOnClickListener(v -> openTab(p));
             if (rail) nav.addView(item, Ui.lp(Ui.FILL, Ui.dp(66), 0, 4, side && p == outputs ? 14 : 2, 4, 2));
             else nav.addView(item, Ui.lp(0, Ui.FILL, 1, 1, 3, 1, 3));
         }
         if (outputsBtn != null) {
-            outputsBtn.setBackground(Ui.ripple(Ui.round(active == outputs ? Ui.alpha(Ui.ACCENT, 0x38) : 0x00000000, 23), 23));
+            // Кнопка «Виводи» — з плашкою завжди (видно, що це кнопка); відкрита — підсвічена.
+            outputsBtn.setBackground(Ui.ripple(Ui.round(active == outputs ? Ui.alpha(Ui.ACCENT, 0x55) : Ui.alpha(Ui.ACCENT, 0x24), 18), 18));
             settingsBtn.setBackground(Ui.ripple(Ui.round(active == settings ? Ui.alpha(Ui.ACCENT, 0x38) : 0x00000000, 23), 23));
         }
     }
 
+    /// Звідки прийшли у «Виводи» чи «Налаштування»: «Назад» повертає туди (з «Виводів», відкритих із налаштувань, —
+    /// у той самий розділ налаштувань), а не питає «Закрити «Слово»?». Звичайна вкладка — шлях спочатку.
+    private final java.util.ArrayDeque<Panel> cameFrom = new java.util.ArrayDeque<>();
+
     void openTab(Panel p) {
         if (p == null) return;
+        if (p == outputs || p == settings) {
+            if (active != null && active != p) {
+                cameFrom.remove(p);
+                cameFrom.push(active);
+            }
+        } else {
+            cameFrom.clear();
+        }
+        showTab(p);
+    }
+
+    private void showTab(Panel p) {
         View focus = getCurrentFocus();
         if (focus instanceof EditText) Ui.hideKeyboard(focus);
         active = p;
@@ -732,7 +792,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         v.animate().alpha(1f).setDuration(140).start();
         p.shown();
         // «Виводи» й «Налаштування» на телефоні — на весь екран: решта (картки, кнопки показу, меню) там не потрібна.
-        if (stageView != null) stageView.setVisibility(!wide() && (p == outputs || p == settings) ? View.GONE : View.VISIBLE);
+        if (stageView != null) stageView.setVisibility(!beside() && (p == outputs || p == settings) ? View.GONE : View.VISIBLE);
         applyFold();
         refreshButtons();
     }
@@ -1194,6 +1254,10 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
     @Override
     public void onBackPressed() {
         if (active != null && active.back()) return;
+        if (!cameFrom.isEmpty()) {
+            showTab(cameFrom.pop());
+            return;
+        }
         Ui.confirm(this, W.t("Закрити «Слово»? Показ у залі припиниться."), this::finish);
     }
 

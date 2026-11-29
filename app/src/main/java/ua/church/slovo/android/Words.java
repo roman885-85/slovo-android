@@ -912,6 +912,9 @@ final class Words {
         a("Автоперехід", "Auto-advance", "Автопереход", "Auto-Weiter");
         a("Переходи, анімація об'єктів, звук і відео з презентації. Вимкнено — слайди показуються нерухомими сторінками.", "Transitions, object animations, sound and video from the presentation. Off — slides are shown as still pages.", "Переходы, анимация объектов, звук и видео из презентации. Выключено — слайды показываются неподвижными страницами.", "Übergänge, Objektanimationen, Ton und Video aus der Präsentation. Aus — die Folien erscheinen als stehende Seiten.");
         a("Гортати слайди самі, коли в презентації задано час показу", "Advance slides by themselves when the presentation sets a display time", "Листать слайды сами, когда в презентации задано время показа", "Folien selbst weiterschalten, wenn die Präsentation eine Anzeigezeit vorgibt");
+        a("Куди йде показ: кабель, бездротові екрани, браузер, ефір, потік, NDI", "Where the show goes: cable, wireless screens, browser, live broadcast, stream, NDI", "Куда идёт показ: кабель, беспроводные экраны, браузер, эфир, поток, NDI", "Wohin die Anzeige geht: Kabel, drahtlose Bildschirme, Browser, Livestream, Stream, NDI");
+        a("кнопка «Виводи» вгорі", "“Outputs” button at the top", "кнопка «Выводы» вверху", "Schaltfläche „Ausgaben“ oben");
+        a("Знайдені приймачі — відкрити у «Виводах»", "Found receivers — open in “Outputs”", "Найденные приёмники — открыть в «Выводах»", "Gefundene Empfänger — in „Ausgaben“ öffnen");
     }
 }
 

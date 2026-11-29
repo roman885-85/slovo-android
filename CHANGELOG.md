@@ -1,5 +1,30 @@
 # Зміни · Changelog
 
+## 1.0.3 — «Виводи» видно, «Назад» і планшетна розкладка на телефоні · visible “Outputs”, Back, tablet layout on phones
+
+**Українська**
+
+- Угорі — кнопка **«Виводи»** з підписом (раніше — лише значок трансляції); на екранах «Виводи» й «Налаштування» — назва
+  вгорі. У «Налаштуваннях» перший рядок — «Виводи» (куди йде показ: кабель, бездротові екрани, браузер, ефір, потік, NDI).
+- «Знайдені приймачі» в налаштуваннях підписано як перехід («відкрити у «Виводах»») — екран більше не з'являється «сам».
+- **«Назад»** з «Виводів» і «Налаштувань» повертає туди, звідки прийшли (у той самий розділ налаштувань, потім на вкладку),
+  а не питає «Закрити «Слово»?».
+- **«Розкладка екрана» → «Планшет»** діє на будь-якому екрані: розділи — стовпчиком ліворуч; на вузькому (телефон стоячи) зал
+  і кнопки показу — над списком. Раніше на телефоні перемикач нічого не міняв. Підписи в стовпчику — цілим словом.
+
+Перевірено на емуляторі Android; на телефоні — ні.
+
+**English**
+
+- A labelled **“Outputs”** button at the top (it used to be a bare cast icon); the Outputs and Settings screens show their
+  name. “Outputs” is also the first row in Settings.
+- “Found receivers” in Settings is labelled as a jump to Outputs, so that screen no longer appears “by itself”.
+- **Back** from Outputs and Settings returns to where you came from instead of asking to close the app.
+- **Screen layout → Tablet** now works on any screen: sections in a column on the left; on narrow screens (a phone held
+  upright) the hall and show buttons sit above the list. Previously the switch did nothing on phones.
+
+Tested on the Android emulator, not on a phone yet.
+
 ## 1.0.2 — ефекти, таблиці й діаграми в презентаціях · effects, tables and charts in presentations
 
 **Українська**

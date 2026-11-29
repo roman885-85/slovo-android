@@ -67,6 +67,7 @@ final class OutputsPanel extends Panel {
     @Override
     View build() {
         pages = new Pages(a, false);
+        if (!a.isWide()) pages.heading = title();
         // Хто зараз бере зал — перелік з адресами (той самий, що й дотик до «Приймачів: N» угорі).
         pages.addAction(R.drawable.ic_cast, W.t("Хто підключений"), () -> {
             int n = Who.viewers(a);

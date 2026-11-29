@@ -29,7 +29,12 @@ final class SettingsPanel extends Panel {
     @Override
     View build() {
         pages = new Pages(a, true);
-        // Найчастіше питане — адреса для браузера: першим рядком.
+        if (!a.isWide()) pages.heading = title();
+        // «Виводи» — окремий екран (кнопка «Виводи» вгорі), але шукають його й тут: першим рядком, щоб було видно,
+        // куди він веде (власник не знав, де цей екран, і потрапляв туди лише випадково з рядка «Знайдені приймачі»).
+        pages.addAction(R.drawable.ic_cast, W.t("Виводи"), () -> W.t("Куди йде показ: кабель, бездротові екрани, браузер, ефір, потік, NDI") + " · "
+            + W.t("кнопка «Виводи» вгорі"), () -> a.openTab(a.outputs));
+        // Найчастіше питане — адреса для браузера.
         pages.addAction(R.drawable.ic_link, W.t("Відкрити в браузері"), WebAccess::summary, () -> WebAccess.open(a));
         pages.add(R.drawable.ic_language, W.t("Програма"), () -> W.t("Мова, масштаб кнопок і написів, поворот екрана"), this::program);
         pages.add(R.drawable.ic_palette, W.t("Слайди, тло й ефекти"), () -> W.t("Шрифти, кольори й тло Біблії, пісень, тексту й титрів; тло порожнього екрана; ефекти переходу й закриття"), this::slides);
@@ -95,7 +100,7 @@ final class SettingsPanel extends Panel {
                 a.recreate();
             });
         });
-        f.row(R.drawable.ic_slides, W.t("Розкладка екрана"), () -> new String[] {W.t("Авто") + " · " + (a.isWide() ? W.t("планшет") : W.t("телефон")), W.t("Телефон"), W.t("Планшет")}[Prefs.i("layoutMode", 0)], () ->
+        f.row(R.drawable.ic_slides, W.t("Розкладка екрана"), () -> new String[] {W.t("Авто") + " · " + (a.isTablet() ? W.t("планшет") : W.t("телефон")), W.t("Телефон"), W.t("Планшет")}[Prefs.i("layoutMode", 0)], () ->
             Ui.pick(a, W.t("Розкладка екрана"), new String[] {W.t("Авто (за пристроєм)"), W.t("Телефон"), W.t("Планшет")}, Prefs.i("layoutMode", 0), i -> {
                 Prefs.put("layoutMode", i);
                 a.recreate();
@@ -201,7 +206,7 @@ final class SettingsPanel extends Panel {
         f.heading(W.t("Бездротові приймачі"));
         f.row(R.drawable.ic_cast, W.t("Що показують приймачі"), () -> OutputsPanel.modeName(), () -> OutputsPanel.pickMode(a, pages::refresh));
         f.toggle(R.drawable.ic_repeat, W.t("Знову підключатися до знайомих"), "receiversAuto", true, null);
-        f.row(R.drawable.ic_right, W.t("Знайдені приймачі"), () -> Outputs.summary(), () -> a.outputs.openPage(OutputsPanel.wireless()));
+        f.row(R.drawable.ic_right, W.t("Знайдені приймачі — відкрити у «Виводах»"), () -> Outputs.summary(), () -> a.outputs.openPage(OutputsPanel.wireless()));
         f.note(W.t("«Слово» само шукає в мережі Chromecast, телевізори з DLNA й AirPlay, а Android — бездротові екрани Miracast. Знайдене — у «Виводи» → «Бездротові екрани»."));
 
         f.heading(W.t("Відеокарта"));

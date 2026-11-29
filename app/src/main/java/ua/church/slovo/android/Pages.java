@@ -49,6 +49,10 @@ final class Pages {
     /// Розділ відкрито або закрито — хто хоче знати (вивід «Бездротові екрани» шукає частіше, поки відкритий).
     Runnable onPage;
 
+    /// Заголовок над переліком («Виводи», «Налаштування»): на телефоні екран відкривається поверх решти, і
+    /// без назви незрозуміло, де ти. `null` — без заголовка (на широкому екрані назва стоїть у стовпчику розділів).
+    String heading;
+
     Pages(MainActivity activity, boolean searchable) {
         a = activity;
         this.searchable = searchable;
@@ -76,6 +80,14 @@ final class Pages {
     View view() {
         root = new FrameLayout(a);
         LinearLayout col = Ui.col(a);
+        if (heading != null) {
+            TextView h = Ui.label(a, heading, 20, Ui.TEXT);
+            h.setTypeface(Ui.MEDIUM);
+            h.setMaxLines(1);
+            h.setEllipsize(TextUtils.TruncateAt.END);
+            h.setGravity(Gravity.CENTER_VERTICAL);
+            col.addView(h, Ui.lp(Ui.FILL, Ui.dp(42), 0, 18, 2, 12, 0));
+        }
         if (searchable) {
             search = Ui.search(a, W.t("Пошук у налаштуваннях"));
             search.addTextChangedListener(new TextWatcher() {
