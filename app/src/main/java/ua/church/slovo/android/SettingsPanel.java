@@ -41,6 +41,9 @@ final class SettingsPanel extends Panel {
         pages.add(R.drawable.ic_play, W.t("Керування показом"), () -> W.t("Показ одним дотиком, клавіші гучності й клікер, указка й наближення"), this::control);
         pages.add(R.drawable.ic_cast, W.t("Екрани й приймачі"), () -> W.t("Роздільність зали, екран по кабелю, бездротові приймачі, відеокарта"), this::screens);
         pages.add(R.drawable.ic_volume, W.t("Звук"), () -> W.t("Плавний звук, звук у потоці й NDI"), this::sound);
+        pages.add(R.drawable.ic_youtube, W.t("YouTube"), () -> W.t("Ролики через yt-dlp і його оновлення") + " · "
+            + (YtDlp.enabled() ? YtDlp.status() : W.t("вимкнено")), this::youtube);
+        YtDlp.listen(() -> { if (pages != null) pages.refresh(); });
         pages.add(R.drawable.ic_mic, W.t("Титри з мовлення"), () -> W.t("Поверх картинки чи на весь екран, коли стирати текст, чим розпізнавати"), this::captions);
         pages.add(R.drawable.ic_link, W.t("Мережа й пульт"), () -> W.t("Ім'я пристрою в мережі, код пульта"), this::network);
         pages.add(R.drawable.ic_extension, W.t("Модулі"), () -> W.t("Переклади Біблії, пісенники, фони; оновлення"), this::modules);
@@ -233,6 +236,22 @@ final class SettingsPanel extends Panel {
                 if (SoundTap.supported() && !SoundTap.running()) SoundTap.ask(a);
             });
         f.note(W.t("У потік і NDI йде те, що грає «Слово»: відео, аудіо, YouTube. Мікрофон і звуки інших програм не потрапляють. Android дає звук програми лише з дозволу, який він називає «запис або трансляція екрана», — екран при цьому не записується; дозвіл питається після кожного запуску. Старі приймачі NDI 4 зі звуком від NDI 6 можуть не показати й картинки — тоді вимкніть «Звук у NDI»."));
+    }
+
+    /// Ролики YouTube: через yt-dlp (наш програвач — повна картинка скрізь) чи вбудованим програвачем.
+    private void youtube(Form f) {
+        f.heading(W.t("Відтворення роликів"));
+        f.toggle(R.drawable.ic_youtube, W.t("Ролики YouTube — через yt-dlp"), "ytdlpOn", true, () -> {
+            if (YtDlp.enabled()) YtDlp.checkNow();
+        });
+        f.note(W.t("Через yt-dlp ролик іде програвачем «Слова», як відео з файла: повна картинка в залі, на екрані по кабелю, у NDI, потоці й приймачах, без помилки «власник заборонив показ поза YouTube». Якщо yt-dlp не встиг (15 с), не дістав ролик або потік обірвався — ролик сам переходить на вбудований програвач YouTube з того самого місця. Чим грає ролик — видно під назвою у вкладці «Медіа»."));
+        f.row(R.drawable.ic_info, W.t("Стан"), YtDlp::status, null);
+        f.toggle(R.drawable.ic_refresh, W.t("Оновлювати yt-dlp самостійно"), "ytdlpAuto", true, null);
+        f.row(R.drawable.ic_download, W.t("Перевірити й оновити зараз"), () -> "", () -> {
+            YtDlp.checkNow();
+            pages.refresh();
+        });
+        f.note(W.t("yt-dlp — вільна програма (github.com/yt-dlp/yt-dlp). «Слово» тримає свою копію й раз на добу через Wi-Fi звіряє її з останнім випуском: новіший завантажує, перевіряє суму SHA-256 і підміняє — YouTube міняється часто, і старий yt-dlp перестає діставати ролики. Для yt-dlp потрібен Python: «Слово» один раз завантажує офіційну збірку з python.org (≈ 25 МБ, через Wi-Fi). Працює на 64-бітних пристроях з Android 7 і новішим; на інших ролики грає вбудований програвач YouTube."));
     }
 
     private void captions(Form f) {

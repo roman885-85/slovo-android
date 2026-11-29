@@ -33,7 +33,7 @@ final class LicenseScreen {
         }
         // Примітки сторонніх бібліотек, що є в цій збірці: NDI велить класти свій файл у кожну поставку,
         // MPL 2.0 (libsrt) — текст ліцензії поруч із програмою.
-        for (String notice : new String[] {"ndi_licenses.txt", "srt_license.txt"}) {
+        for (String notice : new String[] {"ndi_licenses.txt", "srt_license.txt", "quickjs_license.txt"}) {
             try (InputStream in = a.getAssets().open(notice)) {
                 body = body.trim() + "\n\n— — —\n\n" + new String(ModuleReaders.readAll(in), StandardCharsets.UTF_8).trim();
             } catch (Exception none) {

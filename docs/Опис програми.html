@@ -93,8 +93,9 @@ figcaption { font-size: 9pt; color: #5b6878; margin-top: 3pt; }
 <ul>
 <li><b>Текст</b> — оголошення й будь-який текст, рядки ділить на слайди сама.</li>
 <li><b>Фото</b> — зображення й слайд-шоу з інтервалом і переходами; списки фото.</li>
-<li><b>Медіа</b> — відео й звук з пам'яті, YouTube за посиланням (офіційний вбудований програвач); список медіа,</li>
+<li><b>Медіа</b> — відео й звук з пам'яті, YouTube за посиланням (через yt-dlp — програвачем «Слова», повною картинкою</li>
 </ul>
+<p>  в усіх виводах; не вийшло — сам переходить на офіційний вбудований програвач); список медіа,</p>
 <p>  пауза й перемотування; звук під слайдом.</p>
 <ul>
 <li><b>Слайди</b> — презентації PDF і PowerPoint (<code>.pptx</code>) сторінками.</li>
@@ -201,7 +202,11 @@ figcaption { font-size: 9pt; color: #5b6878; margin-top: 3pt; }
 <p>  перемикач.</p>
 <ul>
 <li>Вимкнути самостійну перевірку й перевірити вручну — «Налаштування» → «Про програму».</li>
+<li><b>yt-dlp</b> (для роликів YouTube) оновлюється окремо й сам: раз на добу через Wi-Fi «Слово» звіряє свою копію з</li>
 </ul>
+<p>  останнім випуском [yt-dlp на GitHub](https://github.com/yt-dlp/yt-dlp), новішу завантажує, перевіряє суму SHA-256 з</p>
+<p>  <code>SHA2-256SUMS</code> того випуску й підміняє. Python для нього (офіційна збірка python.org) завантажується один раз і</p>
+<p>  звіряється з сумою SHA-256, вписаною в програму. «Налаштування» → «YouTube».</p>
 <h2>Вимоги</h2>
 <table><tr><th></th><th></th></tr>
 <tr><td>Android</td><td>5.0 і новіший; NDI — з 7.0; звук у NDI й потоці — з 10; розпізнавання системою без мережі — з 12 (якщо мову завантажено)</td></tr>
@@ -212,8 +217,9 @@ figcaption { font-size: 9pt; color: #5b6878; margin-top: 3pt; }
 <h2>Приватність</h2>
 <ul>
 <li>Без облікових записів, реклами й аналітики; програма нікуди не повідомляє, як нею користуються.</li>
-<li>В інтернет вона ходить лише по: модулі й фони (GitHub), оновлення (GitHub), ролики YouTube, розпізнавання мовлення</li>
+<li>В інтернет вона ходить лише по: модулі й фони (GitHub), оновлення (GitHub), ролики YouTube, yt-dlp (GitHub) і Python</li>
 </ul>
+<p>  для нього (python.org), розпізнавання мовлення</p>
 <p>  (якщо вибрано систему Android — Google, або Whisper — вибраний сервіс), ефір RTMP (куди ви вказали).</p>
 <ul>
 <li>Сторінку зали й пульт бачить кожен у тій самій локальній мережі; пульт можна закрити PIN-кодом.</li>
@@ -238,6 +244,9 @@ figcaption { font-size: 9pt; color: #5b6878; margin-top: 3pt; }
 <tr><td>[libsrt](https://github.com/Haivision/srt) (Haivision) — SRT</td><td>Mozilla Public License 2.0</td></tr>
 <tr><td>[Vosk](https://alphacephei.com/vosk/) і [JNA](https://github.com/java-native-access/jna) — розпізнавання без інтернету</td><td>Apache 2.0 (JNA — Apache 2.0 / LGPL 2.1)</td></tr>
 <tr><td>RTSP/RTP — за зразком [libstreaming](https://github.com/fyhertz/libstreaming)</td><td>Apache 2.0</td></tr>
+<tr><td>[QuickJS-ng](https://github.com/quickjs-ng/quickjs) — рушій JavaScript для yt-dlp (у пакеті)</td><td>MIT</td></tr>
+<tr><td>[yt-dlp](https://github.com/yt-dlp/yt-dlp) — програма завантажує сама, у пакеті немає</td><td>Unlicense (суспільне надбання)</td></tr>
+<tr><td>[Python](https://www.python.org) — офіційна збірка для Android; програма завантажує сама, у пакеті немає</td><td>Python Software Foundation License</td></tr>
 <tr><td>Значки [Material Icons](https://fonts.google.com/icons)</td><td>Apache 2.0</td></tr>
 <tr><td>Біблія в перекладі П. Куліша, І. Пулюя та І. Нечуя-Левицького</td><td>суспільне надбання</td></tr>
 </table>

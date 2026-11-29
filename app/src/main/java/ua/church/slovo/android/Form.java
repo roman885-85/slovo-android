@@ -112,13 +112,13 @@ final class Form {
     void row(String title, Value value, Runnable click) { row(0, title, value, click); }
 
     /// Рядок: значок, назва, значення праворуч; дотик відкриває вибір.
+    /// Вузько (планшетна розкладка на телефоні, великий шрифт) — значення переходить під назву (`NameValue`).
     void row(int icon, String title, Value value, Runnable click) {
         LinearLayout r = line(icon, title);
+        TextView name = (TextView) r.getChildAt(r.getChildCount() - 1);
+        r.removeView(name);
         TextView val = Ui.label(c, "", 14, Ui.DIM);
-        val.setGravity(Gravity.END);
-        val.setMaxWidth(Ui.dp(200));
-        val.setPadding(Ui.dp(10), 0, 0, 0);
-        r.addView(val, Ui.lp(Ui.WRAP, Ui.WRAP, 0));
+        r.addView(new NameValue(c, name, val), Ui.lp(0, Ui.WRAP, 1));
         if (click != null) {
             r.setBackground(Ui.pressable(0x00000000, 12));
             r.setFocusable(true);
@@ -135,6 +135,75 @@ final class Form {
             };
             refreshers.add(update);
             update.run();
+        }
+    }
+
+    /// Назва й значення рядка: поруч, коли назва вміщається цілими словами, а значення — не ширше половини рядка;
+    /// інакше значення — під назвою. Раніше значення брало скільки хотіло (до 200 dp), і на вузькому екрані назва
+    /// стискалась до літери в рядку («М / о / в / а …», «Масшт / аб інте / рфейсу»).
+    static final class NameValue extends android.view.ViewGroup {
+        private final TextView name, val;
+        private boolean stacked;
+
+        NameValue(Context c, TextView name, TextView val) {
+            super(c);
+            this.name = name;
+            this.val = val;
+            addView(name);
+            addView(val);
+        }
+
+        private static float longestWord(TextView t) {
+            float max = 0;
+            for (String w : t.getText().toString().split("\\s+")) max = Math.max(max, t.getPaint().measureText(w));
+            return max;
+        }
+
+        @Override
+        protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws);
+            int gap = Ui.dp(10);
+            boolean valOn = val.getVisibility() != GONE && val.getText().length() > 0;
+            int any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            if (!valOn) {
+                val.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY));
+                name.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), any);
+                stacked = false;
+                setMeasuredDimension(w, name.getMeasuredHeight());
+                return;
+            }
+            int valMax = Math.min(Ui.dp(200), w / 2);
+            val.measure(MeasureSpec.makeMeasureSpec(valMax, MeasureSpec.AT_MOST), any);
+            int nameRoom = w - val.getMeasuredWidth() - gap;
+            stacked = longestWord(name) > nameRoom || longestWord(val) > valMax;
+            if (!stacked) {
+                // Поруч, але назва чи значення — у три й більше рядки: під назвою читається краще.
+                name.measure(MeasureSpec.makeMeasureSpec(nameRoom, MeasureSpec.AT_MOST), any);
+                stacked = name.getLineCount() > 2 || val.getLineCount() > 2;
+            }
+            int want = stacked ? Gravity.START : Gravity.END;
+            if ((val.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK) != (want & Gravity.HORIZONTAL_GRAVITY_MASK)) val.setGravity(want);
+            if (stacked) {
+                name.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), any);
+                val.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), any);
+                setMeasuredDimension(w, name.getMeasuredHeight() + Ui.dp(2) + val.getMeasuredHeight());
+            } else {
+                name.measure(MeasureSpec.makeMeasureSpec(nameRoom, MeasureSpec.AT_MOST), any);
+                setMeasuredDimension(w, Math.max(name.getMeasuredHeight(), val.getMeasuredHeight()));
+            }
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l, h = b - t;
+            int nh = name.getMeasuredHeight(), vh = val.getVisibility() == GONE ? 0 : val.getMeasuredHeight();
+            if (stacked) {
+                name.layout(0, 0, name.getMeasuredWidth(), nh);
+                val.layout(0, nh + Ui.dp(2), val.getMeasuredWidth(), nh + Ui.dp(2) + vh);
+            } else {
+                name.layout(0, (h - nh) / 2, name.getMeasuredWidth(), (h - nh) / 2 + nh);
+                if (vh > 0) val.layout(w - val.getMeasuredWidth(), (h - vh) / 2, w, (h - vh) / 2 + vh);
+            }
         }
     }
 

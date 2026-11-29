@@ -373,8 +373,10 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setPadding(Ui.dp(10), 0, Ui.dp(10), 0);
         bar.addView(name, Ui.lp(Ui.WRAP, Ui.WRAP, 0));
-        View gap = new View(this);
-        bar.addView(gap, Ui.lp(0, 1, 1));
+        // Стан виводів займає лише те, що лишилось: довгий («Екранів: 1 · Приймачів: 1», великий шрифт телефона)
+        // скорочується «…», а не виштовхує «Виводи» й шестерню за край екрана.
+        FrameLayout pillBox = new FrameLayout(this);
+        bar.addView(pillBox, Ui.lp(0, Ui.FILL, 1));
         statusPill = Ui.label(this, "", 12.5f, Ui.DIM);
         statusPill.setTypeface(Ui.MEDIUM);
         statusPill.setMaxLines(1);
@@ -385,7 +387,9 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         statusPill.setFocusable(true);
         // Дотик — хто саме підключений (адреси, протоколи); налаштування — кнопкою внизу тієї сторінки.
         statusPill.setOnClickListener(v -> showWho());
-        bar.addView(statusPill, Ui.lp(Ui.WRAP, Ui.dp(32), 0, 0, 0, 4, 0));
+        FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.dp(32), Gravity.END | Gravity.CENTER_VERTICAL);
+        pillLp.setMargins(Ui.dp(6), 0, Ui.dp(4), 0);
+        pillBox.addView(statusPill, pillLp);
         // «Виводи» — кнопка з підписом, а не голий значок: власник не знав, що за нею — екран, куди йде показ
         // (кабель, бездротові екрани, браузер, потік, NDI). Шестерня — звична й без підпису.
         TextView out = Ui.label(this, "", 13.5f, Ui.TEXT);
@@ -450,17 +454,21 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         LinearLayout actions = Ui.row(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         int rowH = wide ? 54 : 46;   // на телефоні рядок «Показати» нижчий: головне місце — списку розділу
-        actions.addView(Ui.iconButton(this, R.drawable.ic_left, Ui.CARD2, () -> stepLive(-1)), Ui.lp(Ui.dp(wide ? 52 : 46), Ui.dp(rowH), 0));
+        // Вузький зал (планшетна розкладка на телефоні — поруч стовпчик розділів): стрілки вужчі, «Сховати» без значка,
+        // інакше підпис стискався до «Схова…».
+        boolean narrow = !wide && widthDp() - (wide() ? 76 : 0) < 360;
+        int arrowW = wide ? 52 : narrow ? 40 : 46;
+        actions.addView(Ui.iconButton(this, R.drawable.ic_left, Ui.CARD2, () -> stepLive(-1)), Ui.lp(Ui.dp(arrowW), Ui.dp(rowH), 0));
         showBtn = Ui.primary(this, R.drawable.ic_play, W.t("Показати"), this::show);
         showBtn.setAllCaps(true);
         showBtn.setLetterSpacing(0.04f);
         showBtn.setMaxLines(1);
         actions.addView(showBtn, Ui.lp(0, Ui.dp(rowH), 1.6f, 6, 0, 0, 0));
-        hideBtn = Ui.button(this, R.drawable.ic_close, W.t("Сховати"), Ui.CARD2, this::hideHall);
+        hideBtn = Ui.button(this, narrow ? 0 : R.drawable.ic_close, W.t("Сховати"), Ui.CARD2, this::hideHall);
         hideBtn.setMaxLines(1);
-        hideBtn.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
+        hideBtn.setPadding(Ui.dp(narrow ? 4 : 6), 0, Ui.dp(narrow ? 4 : 6), 0);
         actions.addView(hideBtn, Ui.lp(0, Ui.dp(rowH), 1f, 6, 0, 6, 0));
-        actions.addView(Ui.iconButton(this, R.drawable.ic_right, Ui.CARD2, () -> stepLive(1)), Ui.lp(Ui.dp(wide ? 52 : 46), Ui.dp(rowH), 0));
+        actions.addView(Ui.iconButton(this, R.drawable.ic_right, Ui.CARD2, () -> stepLive(1)), Ui.lp(Ui.dp(arrowW), Ui.dp(rowH), 0));
         stage.addView(actions, Ui.lp(Ui.FILL, Ui.WRAP, 0, 0, 2, 0, wide ? 8 : 6));
 
         // Кнопки під «Показати» за умовчанням сховані: довга вузька кнопка «Меню» розсуває їх, а повторний дотик
@@ -747,7 +755,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
             if (rail) {
                 // Підпис у стовпчику — цілим словом: довгий («Налаштування», німецькі назви) — дрібніше, а не «Налаштуван».
                 float room = Ui.dp(beside() ? 86 - 12 : 76 - 12), need = t.getPaint().measureText(p.nav());
-                if (need > room) t.setTextSize(Math.max(8.5f, 11.5f * room / need));
+                if (need > room) t.setTextSize(Math.max(7f, 11.5f * room / need));
             }
             item.addView(t, Ui.lp(Ui.FILL, Ui.WRAP, 0));
             item.setOnClickListener(v -> openTab(p));
@@ -1017,6 +1025,8 @@ public final class MainActivity extends Activity implements Stage.Listener, Stag
         @Override
         public void run() {
             Updates.tick(MainActivity.this);
+            // yt-dlp для роликів YouTube: поставити (Python — один раз) і звірити з GitHub раз на добу, через Wi-Fi.
+            YtDlp.tick(MainActivity.this);
             main.postDelayed(this, 3600_000L);
         }
     };

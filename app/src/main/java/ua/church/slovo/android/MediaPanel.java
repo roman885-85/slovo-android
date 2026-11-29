@@ -45,7 +45,7 @@ final class MediaPanel extends Panel implements Media.Listener {
 
     private ListView list;
     private android.widget.ImageView playBtn;
-    private TextView timeLabel, repeatBtn, nextBtn, nowLabel;
+    private TextView timeLabel, repeatBtn, nextBtn, nowLabel, viaLabel;
     private View empty;
     private SeekBar seek, volume;
     private final Runnable tick = this::tick;
@@ -80,7 +80,7 @@ final class MediaPanel extends Panel implements Media.Listener {
     private boolean playingEntry(Entry e) {
         Media m = Media.I;
         if (!m.loaded()) return false;
-        return "youtube".equals(e.kind) ? m.youtube && m.ytId.equals(Yt.id(e.uri)) : !m.youtube && m.uri.equals(e.uri);
+        return "youtube".equals(e.kind) ? m.onYoutube() && m.ytId.equals(Yt.id(e.uri)) : !m.onYoutube() && m.uri.equals(e.uri);
     }
 
     @Override
@@ -152,9 +152,13 @@ final class MediaPanel extends Panel implements Media.Listener {
         });
         LinearLayout transport = Ui.row(a);
         transport.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        // Час — у рядку з назвою, праворуч, одним рядком: поруч із кнопками на вузькому екрані (планшетна розкладка
+        // на телефоні) він стискався до «0:0 / 0 / 0:0 / 0» у чотири рядки.
         timeLabel = Ui.label(a, "0:00 / 0:00", 12.5f, Ui.DIM);
-        timeLabel.setPadding(Ui.dp(6), 0, 0, 0);
-        transport.addView(timeLabel, Ui.lp(0, Ui.WRAP, 1));
+        timeLabel.setMaxLines(1);
+        timeLabel.setPadding(Ui.dp(6), 0, Ui.dp(6), 0);
+        View lead = new View(a);
+        transport.addView(lead, Ui.lp(0, 1, 1));
         transport.addView(Ui.iconButton(a, R.drawable.ic_prev, Ui.CARD2, () -> jump(-1)), Ui.lp(Ui.dp(46), Ui.dp(46), 0, 3));
         playBtn = Ui.iconButton(a, R.drawable.ic_play, Ui.ACCENT, this::playPause);
         playBtn.setBackground(Ui.ripple(Ui.gradient(Ui.ACCENT, Ui.ACCENT2, 28), 28));
@@ -199,7 +203,18 @@ final class MediaPanel extends Panel implements Media.Listener {
             public void onStopTrackingTouch(SeekBar bar) { }
         });
         loud.addView(volume, Ui.lp(0, Ui.dp(36), 1));
-        player.addView(nowLabel);
+        LinearLayout nowRow = Ui.row(a);
+        nowRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        nowRow.addView(nowLabel, Ui.lp(0, Ui.WRAP, 1));
+        nowRow.addView(timeLabel, Ui.lp(Ui.WRAP, Ui.WRAP, 0));
+        player.addView(nowRow, Ui.lp(Ui.FILL, Ui.WRAP, 0));
+        // Чим грає ролик YouTube: «yt-dlp · 720p» (повна картинка скрізь) чи вбудованим програвачем — і чому.
+        viaLabel = Ui.label(a, "", 12, Ui.DIM);
+        viaLabel.setPadding(Ui.dp(6), Ui.dp(1), Ui.dp(6), 0);
+        viaLabel.setMaxLines(2);
+        viaLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        viaLabel.setVisibility(View.GONE);
+        player.addView(viaLabel, Ui.lp(Ui.FILL, Ui.WRAP, 0));
         player.addView(seek, Ui.lp(Ui.FILL, Ui.dp(30), 0));
         player.addView(transport);
         player.addView(rules);
@@ -251,6 +266,12 @@ final class MediaPanel extends Panel implements Media.Listener {
             } catch (Exception ignored) { }
         } : null);
         if (m.error.isEmpty() && m.title.isEmpty()) nowLabel.setText(W.t("Нічого не грає"));
+        boolean via = m.onYoutube() && !m.ytVia.isEmpty();
+        viaLabel.setVisibility(via ? View.VISIBLE : View.GONE);
+        if (via) {
+            viaLabel.setText(m.ytVia);
+            viaLabel.setTextColor(m.ytStream ? Ui.GREEN : Ui.DIM);
+        }
         if (a.active == this) a.main.postDelayed(tick, 500);
     }
 
@@ -469,6 +490,8 @@ final class MediaPanel extends Panel implements Media.Listener {
         if (e == null || "audio".equals(e.kind)) return null;
         if ("youtube".equals(e.kind)) {
             String id = Yt.id(e.uri);
+            // Вибрали в «Далі» — yt-dlp дістає потік заздалегідь, щоб «Показати» пішло одразу.
+            YtDlp.prefetch(id);
             return id == null ? null : Slide.youtube(id, e.title);
         }
         return Slide.video(e.uri, e.title);

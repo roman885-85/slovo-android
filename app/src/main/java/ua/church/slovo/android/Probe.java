@@ -393,6 +393,12 @@ final class Probe {
                     break;
                 }
                 case "hide": a.hideHall(); break;
+                case "ytdlp":
+                    // ytdlp:check — поставити/оновити yt-dlp зараз; ytdlp:tick — як за розкладом; ytdlp:forget — забути потоки.
+                    if (arg.equals("tick")) YtDlp.tick(a);
+                    else if (arg.equals("forget")) YtDlp.forget(Media.I.ytId);
+                    else YtDlp.checkNow();
+                    break;
                 case "bgadd": {
                     // bgadd:<шлях до картинки> — покласти картинку в теку фонів (стенд)
                     java.io.File from = new java.io.File(arg), to = new java.io.File(Modules.backgrounds(), from.getName());
@@ -628,7 +634,9 @@ final class Probe {
         o.put("castMode", Outputs.mode()).put("scan", Outputs.summary());
         Media m = Media.I;
         o.put("media", new JSONObject().put("title", m.title).put("playing", m.playing()).put("pos", m.position())
-            .put("dur", m.duration()).put("youtube", m.youtube).put("ytState", m.youtubeState()).put("error", m.error).put("video", m.videoW + "x" + m.videoH));
+            .put("dur", m.duration()).put("youtube", m.youtube).put("ytStream", m.ytStream).put("ytVia", m.ytVia).put("ytState", m.youtubeState()).put("error", m.error).put("video", m.videoW + "x" + m.videoH));
+        o.put("ytdlp", new JSONObject().put("ready", YtDlp.ready()).put("supported", YtDlp.supported())
+            .put("version", YtDlp.toolVersion()).put("python", YtDlp.pythonReady()).put("busy", YtDlp.busy).put("status", YtDlp.status()));
         return o;
     }
 }

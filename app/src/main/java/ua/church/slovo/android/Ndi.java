@@ -536,7 +536,7 @@ final class Ndi implements Stage.Listener, Stage.FocusListener, Media.Listener, 
                 changed();
             }
             Slide s = Stage.shown();
-            boolean video = s.kind == Slide.VIDEO && Media.I.playing();
+            boolean video = (s.kind == Slide.VIDEO || Media.streamShown(s)) && Media.I.playing();
             long now = Stage.seq * 1_000_003L + Stage.focusSeq * 31L + Stage.captionSeq * 7L;
             if (video || now != key || cur == null) {
                 Bitmap fresh = compose(my, w, h, keyed, true);

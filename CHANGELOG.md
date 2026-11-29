@@ -1,5 +1,42 @@
 # Зміни · Changelog
 
+## 1.0.4 — YouTube через yt-dlp і текст без обрізань · YouTube via yt-dlp and text without clipping
+
+**Українська**
+
+- **Ролики YouTube — через yt-dlp:** ролик іде програвачем «Слова», як відео з файла — повна картинка в залі, на екрані
+  по кабелю, у NDI, потоці H.264 і приймачах, без помилки «власник заборонив показ поза YouTube». Ролик, вибраний у
+  «Далі», готується заздалегідь.
+- **yt-dlp оновлюється сам** зі свого сховища (github.com/yt-dlp/yt-dlp): раз на добу через Wi-Fi програма звіряє свою копію з
+  останнім випуском, новішу завантажує й перевіряє суму SHA-256. Python для нього — офіційна збірка python.org,
+  завантажується один раз (≈ 25 МБ, через Wi-Fi). Рушій JavaScript QuickJS-ng — у пакеті.
+- **Не вийшло через yt-dlp — сам вбудований програвач YouTube:** yt-dlp не встиг за 15 с, потік не відкрився за 20 с чи
+  обірвався посеред ролика (тоді з того самого місця). Під назвою в «Медіа» видно, чим грає ролик і чому.
+- «Налаштування» → **«YouTube»**: увімкнути/вимкнути yt-dlp, стан, «Оновлювати yt-dlp самостійно», «Перевірити й оновити зараз».
+- yt-dlp працює на 64-бітних пристроях з Android 7 і новішим; на інших — як і раніше, вбудований програвач.
+- **Текст у планшетній розкладці на телефоні:** значення рядка налаштувань переходить під назву, коли поруч не вміщається
+  (раніше назва ставала стовпчиком по літері); стан виводів угорі скорочується, а не виштовхує «Виводи» й шестерню;
+  «Сховати» — цілим словом; час у «Медіа» — одним рядком поруч із назвою.
+
+Перевірено на емуляторі Android; на телефоні — ні.
+
+**English**
+
+- **YouTube videos via yt-dlp:** the video plays in Slovo’s own player like a video file — the full picture in the hall, on the
+  cable screen, in NDI, the H.264 stream and receivers, without the “owner does not allow playback outside YouTube” error.
+  A video picked into “Next” is prepared in advance.
+- **yt-dlp updates itself** from its own repository (github.com/yt-dlp/yt-dlp): once a day over Wi-Fi the app compares its copy
+  with the latest release, downloads a newer one and checks its SHA-256. Python for it is the official python.org build,
+  downloaded once (≈ 25 MB, over Wi-Fi). The QuickJS-ng JavaScript engine is in the package.
+- **If yt-dlp fails, the built-in YouTube player takes over by itself:** yt-dlp too slow (15 s), the stream did not open
+  (20 s) or broke mid-video (then from the same moment). The Media tab shows what plays the video and why.
+- Settings → **YouTube**: turn yt-dlp on/off, status, “Update yt-dlp automatically”, “Check and update now”.
+- yt-dlp works on 64-bit devices with Android 7 or newer; on others the built-in player is used, as before.
+- **Text in the tablet layout on phones:** a settings value moves under its title when they do not fit side by side; the
+  output status at the top is shortened instead of pushing out “Outputs” and the gear; “Hide” fits; Media time on one line.
+
+Tested on the Android emulator, not on a phone yet.
+
 ## 1.0.3 — «Виводи» видно, «Назад» і планшетна розкладка на телефоні · visible “Outputs”, Back, tablet layout on phones
 
 **Українська**

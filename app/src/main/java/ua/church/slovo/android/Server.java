@@ -220,6 +220,13 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
             case "/remote":
                 send(out, "200 OK", "text/html; charset=utf-8", WebPages.remote().getBytes(StandardCharsets.UTF_8));
                 break;
+            case "/ytplay.m3u8": {
+                // Збірний плейлист ролика YouTube для нашого програвача (YtDlp): картинка й звук — доріжками YouTube.
+                String list = YtDlp.playlist(query.get("k"));
+                if (list == null) send(out, "404 Not Found", "text/plain", new byte[0]);
+                else send(out, "200 OK", "application/vnd.apple.mpegurl", list.getBytes(StandardCharsets.UTF_8));
+                break;
+            }
             case "/ytweb":
                 send(out, "200 OK", "text/html; charset=utf-8", WebPages.youtubeFrame().getBytes(StandardCharsets.UTF_8));
                 break;
@@ -335,7 +342,7 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
                 if (key.equals(frameKey) && frame != null) return frame;
             }
             Bitmap picture = null;
-            if (Stage.shown().kind == Slide.VIDEO) {
+            if (Stage.shown().kind == Slide.VIDEO || Media.streamShown(Stage.shown())) {
                 final Bitmap[] result = new Bitmap[1];
                 CountDownLatch done = new CountDownLatch(1);
                 main.post(() -> {

@@ -251,16 +251,18 @@ final class HallLayout extends FrameLayout implements Stage.Listener, Stage.Focu
         }
         boolean mine = primary == this;
         Slide s = Stage.shown();
-        // Не головний вивід показує відео копією кадрів головного (YouTube так не скопіювати — там заглушка).
-        boolean mirrored = !mine && s.kind == Slide.VIDEO && primary != null;
+        // Ролик YouTube через yt-dlp — наш програвач, тобто те саме, що відео з файла (Media.streamShown).
+        boolean asVideo = s.kind == Slide.VIDEO || Media.streamShown(s);
+        // Не головний вивід показує відео копією кадрів головного (вбудований YouTube так не скопіювати — там заглушка).
+        boolean mirrored = !mine && asVideo && primary != null;
         boolean over = mine || mirrored;
         if (slides.overMedia != over) {
             slides.overMedia = over;
             slides.redraw();
         }
         setMirroring(mirrored);
-        boolean wantVideo = mine && s.kind == Slide.VIDEO;
-        boolean wantWeb = mine && s.kind == Slide.YOUTUBE;
+        boolean wantVideo = mine && asVideo;
+        boolean wantWeb = mine && s.kind == Slide.YOUTUBE && !asVideo;
         if (wantVideo) {
             ensureVideo();
             video.setVisibility(VISIBLE);
@@ -397,7 +399,8 @@ final class HallLayout extends FrameLayout implements Stage.Listener, Stage.Focu
     @Override
     public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
         surface = new Surface(texture);
-        if (primary == this && Stage.shown().kind == Slide.VIDEO) Media.I.setSurface(surface, this);
+        Slide s = Stage.shown();
+        if (primary == this && (s.kind == Slide.VIDEO || Media.streamShown(s))) Media.I.setSurface(surface, this);
     }
 
     @Override

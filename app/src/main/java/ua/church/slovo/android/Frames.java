@@ -17,7 +17,7 @@ final class Frames {
     /// `video` — для відео з файла брати кадр самого відео, а не заставку.
     static Bitmap compose(int w, int h, boolean keyed, boolean video) {
         Slide s = Stage.shown();
-        Bitmap plain = video && s.kind == Slide.VIDEO ? HallLayout.videoFrame(w, h) : null;
+        Bitmap plain = video && (s.kind == Slide.VIDEO || Media.streamShown(s)) ? HallLayout.videoFrame(w, h) : null;
         if (plain == null) {
             plain = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Render.draw(new Canvas(plain), w, h, s, false, keyed);
