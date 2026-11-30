@@ -22,6 +22,7 @@ import android.text.style.AbsoluteSizeSpan;
 import android.text.style.AlignmentSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.LeadingMarginSpan;
+import android.text.style.LineHeightSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.text.style.UnderlineSpan;
@@ -244,6 +245,7 @@ final class Pptx extends Deck {
             canvasH = number(attr(size, "cy"), canvasH);
         }
         Map<String, String> relations = relations("ppt/presentation.xml");
+        registerEmbeddedFonts(presentation, relations);
         for (Element id : descs(presentation, "sldId")) {
             String rel = attrEnding(id, ":id");
             String target = rel == null ? null : relations.get(rel);
@@ -719,7 +721,6 @@ final class Pptx extends Deck {
     private StaticLayout layout(Shape s, int width, int h, float scale, Map<Integer, PptxFx.ParaState> states) {
         float pointPx = (float) (h / (canvasH / 12700.0)) * scale;
         SpannableStringBuilder text = new SpannableStringBuilder();
-        float spacing = 1f;
         for (int i = 0; i < s.paragraphs.size(); i++) {
             Para para = s.paragraphs.get(i);
             int start = text.length();
@@ -737,12 +738,19 @@ final class Pptx extends Deck {
                 if (to == from) continue;
                 text.setSpan(new AbsoluteSizeSpan(Math.max(1, Math.round(run.size * pointPx))), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 text.setSpan(new ForegroundColorSpan(tint(run.color, states, i)), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                int style = (run.bold ? Typeface.BOLD : 0) | (run.italic ? Typeface.ITALIC : 0);
-                if (style != 0) text.setSpan(new StyleSpan(style), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 if (run.underline) text.setSpan(new UnderlineSpan(), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                Typeface face = typeface(run.font);
-                if (face == Typeface.SERIF) text.setSpan(new TypefaceSpan("serif"), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                else if (face == Typeface.MONOSPACE) text.setSpan(new TypefaceSpan("monospace"), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                // Спершу шрифт, вбудований у саму презентацію (PptxEmbeddedFonts), — накреслення вже у файлі; лише
+                // якщо його немає, — системне сімейство з потовщенням і нахилом Android.
+                Typeface embedded = PptxEmbeddedFonts.resolve(run.font, run.bold, run.italic);
+                if (embedded != null) {
+                    text.setSpan(new PptxEmbeddedFonts.FaceSpan(embedded), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else {
+                    int style = (run.bold ? Typeface.BOLD : 0) | (run.italic ? Typeface.ITALIC : 0);
+                    if (style != 0) text.setSpan(new StyleSpan(style), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    Typeface face = typeface(run.font);
+                    if (face == Typeface.SERIF) text.setSpan(new TypefaceSpan("serif"), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    else if (face == Typeface.MONOSPACE) text.setSpan(new TypefaceSpan("monospace"), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
             }
             if (para.runs.isEmpty()) {
                 // Порожній абзац — порожній рядок кеглем сусіднього тексту.
@@ -756,14 +764,42 @@ final class Pptx extends Deck {
             text.setSpan(new AlignmentSpan.Standard(align), start, end, Spanned.SPAN_PARAGRAPH);
             int rest = Math.round(para.marginLeft * pointPx), lead = Math.round(Math.max(0, para.marginLeft + para.firstIndent) * pointPx);
             if (rest > 0 || lead > 0) text.setSpan(new LeadingMarginSpan.Standard(Math.min(lead, width / 2), Math.min(rest, width / 2)), start, end, Spanned.SPAN_PARAGRAPH);
-            if (i == 0) spacing = para.lineSpacing;
+            // Висота рядка, як у PowerPoint (і на Mac ef459f7, Windows): одинарний інтервал — 1,2 кегля, помножений на
+            // інтервал абзацу. Метрики шрифту не беремо: у Anton вони дають 1,5 кегля. Кегль — найбільший у абзаці.
+            float tallest = para.runs.isEmpty() ? 18 : 0;
+            for (Run run : para.runs) tallest = Math.max(tallest, run.size);
+            text.setSpan(new FixedLine(tallest * pointPx * 1.2f * para.lineSpacing), start, end, Spanned.SPAN_PARAGRAPH);
         }
         if (text.toString().trim().isEmpty()) return null;
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         paint.setColor(0xFF000000);
         paint.setTextSize(18 * pointPx);
         if (s.textShadow != null) paint.setShadowLayer(Math.max(1f, s.textShadow.blur * h), s.textShadow.dx * h, s.textShadow.dy * h, fade(s.textShadow.color));
-        return new StaticLayout(text, paint, Math.max(1, width), Layout.Alignment.ALIGN_NORMAL, Math.max(0.6f, Math.min(3f, spacing)), 0f, false);
+        return new StaticLayout(text, paint, Math.max(1, width), Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
+    }
+
+    /// Стала висота кожного рядка абзацу — як `minimumLineHeight` = `maximumLineHeight` у CoreText на Mac: рядок має
+    /// рівно цю висоту, а знаки (висота над і під базовою лінією за шрифтом) стоять посередині — запас чи нестача
+    /// ділиться навпіл зверху й знизу. Рядки цілі в пікселях, тож низ k-го рядка ставимо на округлене
+    /// «початок абзацу + k × висота»: похибка не накопичується.
+    static final class FixedLine implements LineHeightSpan {
+        private final float height;
+
+        FixedLine(float height) { this.height = height; }
+
+        @Override
+        public void chooseHeight(CharSequence text, int start, int end, int spanstartv, int v, Paint.FontMetricsInt fm) {
+            if (height <= 0) return;
+            int natural = fm.descent - fm.ascent;
+            int index = Math.round((v - spanstartv) / height);
+            int bottom = spanstartv + Math.round((index + 1) * height);
+            int line = Math.max(1, bottom - v);
+            int ascent = fm.ascent - Math.round((line - natural) / 2f);
+            fm.ascent = ascent;
+            fm.descent = ascent + line;
+            fm.top = fm.ascent;
+            fm.bottom = fm.descent;
+        }
     }
 
     // MARK: Розбір слайда
@@ -816,12 +852,23 @@ final class Pptx extends Deck {
     }
 
     /// Перерахунок місця фігури з координат групи в координати слайда.
+    /// `rotation` — поворот групи в радіанах, за годинниковою стрілкою (як у PowerPoint), разом із поворотами груп,
+    /// у яких вона лежить. Група повертається як ціле навколо свого центру: лінія з `rot="-5400000"` стає
+    /// вертикальною, а не лежить поперек слайда (як на Mac і Windows).
     static final class Group {
         double childX, childY, childW, childH, placedX, placedY, placedW, placedH;
+        double rotation;
 
         double[] apply(double x, double y, double w, double h) {
             double sx = childW > 0 ? placedW / childW : 1, sy = childH > 0 ? placedH / childH : 1;
-            return new double[] {placedX + (x - childX) * sx, placedY + (y - childY) * sy, w * sx, h * sy};
+            double[] unrotated = {placedX + (x - childX) * sx, placedY + (y - childY) * sy, w * sx, h * sy};
+            if (rotation == 0) return unrotated;
+            // Y іде вниз, тож додатний кут повертає за годинниковою стрілкою на екрані.
+            double pivotX = placedX + placedW / 2, pivotY = placedY + placedH / 2;
+            double dx = unrotated[0] + unrotated[2] / 2 - pivotX, dy = unrotated[1] + unrotated[3] / 2 - pivotY;
+            double cosine = Math.cos(rotation), sine = Math.sin(rotation);
+            double centreX = pivotX + dx * cosine - dy * sine, centreY = pivotY + dx * sine + dy * cosine;
+            return new double[] {centreX - unrotated[2] / 2, centreY - unrotated[3] / 2, unrotated[2], unrotated[3]};
         }
     }
 
@@ -845,6 +892,8 @@ final class Pptx extends Deck {
                     double[] moved = group.apply(shape.frame.left * canvasW, shape.frame.top * canvasH, shape.frame.width() * canvasW, shape.frame.height() * canvasH);
                     shape.frame = new RectF((float) (moved[0] / canvasW), (float) (moved[1] / canvasH),
                         (float) ((moved[0] + moved[2]) / canvasW), (float) ((moved[1] + moved[3]) / canvasH));
+                    // Група повернута — повертається і фігура всередині (градуси, як у її власному `rot`).
+                    shape.rotation += (float) Math.toDegrees(group.rotation);
                 }
                 shapes.add(shape);
             } else if (local.equals("grpSp")) {
@@ -864,6 +913,8 @@ final class Pptx extends Deck {
                     inner.placedY = placed[1];
                     inner.placedW = placed[2];
                     inner.placedH = placed[3];
+                    // Поворот самої групи (`grpSpPr/xfrm@rot`, у 60 000-х градуса) додається до поворотів батьківських.
+                    inner.rotation = (group == null ? 0 : group.rotation) + Math.toRadians(number(attr(xfrm, "rot"), 0) / 60_000);
                 }
                 List<Integer> inside = groups;
                 int groupId = shapeId(element);
@@ -1029,6 +1080,14 @@ final class Pptx extends Deck {
             }
         }
         s.anchor = "ctr".equals(anchor) ? "center" : "b".equals(anchor) ? "bottom" : "top";
+        // Поля тексту з `bodyPr` (lIns, tIns, rIns, bIns), а коли їх нема на слайді — з розмітки чи зразка, далі за
+        // умовчанням PowerPoint: 0,1 дюйма збоку, 0,05 дюйма зверху й знизу (як на Mac ef459f7 і Windows). Раніше всім
+        // текстовим фігурам ставилося 0,6 % полотна з кожного боку, і текст сидів нижче, ніж у PowerPoint.
+        s.insets = new float[] {
+            (float) (inset(body, wanted, layout, master, "lIns", 91440) / canvasW),
+            (float) (inset(body, wanted, layout, master, "tIns", 45720) / canvasH),
+            (float) (inset(body, wanted, layout, master, "rIns", 91440) / canvasW),
+            (float) (inset(body, wanted, layout, master, "bIns", 45720) / canvasH)};
         Element autofit = body == null ? null : child(body, "normAutofit");
         s.shrinks = autofit != null;
         s.fontScale = (float) Math.max(0.1, Math.min(1, number(attr(autofit, "fontScale"), 100000) / 100000.0));
@@ -1039,7 +1098,78 @@ final class Pptx extends Deck {
         Element textEffects = textBody == null ? null : desc(textBody, "effectLst");
         if (textEffects != null) s.textShadow = shadow(textEffects);
         s.paragraphs = paragraphs(element, layout, master);
+        // Власний контур (`custGeom`): трапеції, стрілки, шеврони в експортах Google Slides і Canva (як на Mac 8f41d9b і
+        // Windows). Без нього такі фігури ставали прямокутниками.
+        Object[] custom = customPoints(element);
+        if (custom != null) {
+            s.outline = POLYGON;
+            s.points = (float[]) custom[0];
+            s.closed = (Boolean) custom[1];
+        }
         return s;
+    }
+
+    /// Вершини першого контуру (`custGeom/pathLst/path`) у частках рамки ({x0, y0, x1, y1, …}) і чи замкнений він —
+    /// рядок у рядок як `customPoints` на Mac. Криві Безьє розбиваємо на 8 відрізків, дуги пропускаємо; другий і далі
+    /// контури не беремо (один многокутник не вміє дірок). null — контуру немає.
+    static Object[] customPoints(Element element) {
+        Element geometry = desc(element, "custGeom");
+        Element path = geometry == null ? null : desc(geometry, "path");
+        if (path == null) return null;
+        double width = number(attr(path, "w"), 0), height = number(attr(path, "h"), 0);
+        if (!(width > 0) || !(height > 0)) return null;
+        List<double[]> outline = new ArrayList<>();
+        boolean closed = false, started = false;
+        for (Element command : children(path, null)) {
+            String kind = local(command);
+            List<double[]> control = new ArrayList<>();
+            for (Element pt : children(command, "pt")) {
+                String x = attr(pt, "x"), y = attr(pt, "y");
+                if (x == null || y == null) continue;
+                double px = number(x, Double.NaN), py = number(y, Double.NaN);
+                if (Double.isNaN(px) || Double.isNaN(py)) continue;
+                control.add(new double[] {px / width, py / height});
+            }
+            if (kind.equals("moveTo")) {
+                // Другий контур не малюємо: один многокутник не вміє дірок.
+                if (started) return outline.size() > 1 ? polygon(outline, closed) : null;
+                started = true;
+                outline.addAll(control);
+            } else if (kind.equals("lnTo")) {
+                outline.addAll(control);
+            } else if (kind.equals("cubicBezTo") || kind.equals("quadBezTo")) {
+                // Опорні точки: 3 для кубічної, 2 для квадратичної. Кінцева точка — остання.
+                if (outline.isEmpty() || control.size() < 2) continue;
+                double[] start = outline.get(outline.size() - 1), end = control.get(control.size() - 1);
+                double[] c1 = control.get(0), c2 = control.size() >= 3 ? control.get(1) : control.get(0);
+                int steps = 8;
+                for (int step = 1; step <= steps; step++) {
+                    double t = (double) step / steps, u = 1 - t;
+                    double x, y;
+                    if (control.size() >= 3) {
+                        x = u * u * u * start[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * end[0];
+                        y = u * u * u * start[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * end[1];
+                    } else {
+                        x = u * u * start[0] + 2 * u * t * c1[0] + t * t * end[0];
+                        y = u * u * start[1] + 2 * u * t * c1[1] + t * t * end[1];
+                    }
+                    outline.add(new double[] {x, y});
+                }
+            } else if (kind.equals("close")) {
+                closed = true;
+            }
+            // Дуги (`arcTo`) не малюємо — фігуру лишаємо як є.
+        }
+        return outline.size() > 1 ? polygon(outline, closed) : null;
+    }
+
+    private static Object[] polygon(List<double[]> outline, boolean closed) {
+        float[] points = new float[outline.size() * 2];
+        for (int i = 0; i < outline.size(); i++) {
+            points[i * 2] = (float) outline.get(i)[0];
+            points[i * 2 + 1] = (float) outline.get(i)[1];
+        }
+        return new Object[] {points, closed};
     }
 
     private Shadow shadow(Element list) {
@@ -1218,6 +1348,20 @@ final class Pptx extends Deck {
         if (ph == null) return null;
         String type = attr(ph, "type"), index = attr(ph, "idx");
         return new String[] {type == null ? "body" : type, index == null ? "" : index};
+    }
+
+    /// Поле тексту `name` (EMU): своє в `bodyPr`, інакше того самого заповнювача в розмітці чи зразку, інакше `fallback`.
+    private static double inset(Element body, String[] wanted, Element layout, Element master, String name, double fallback) {
+        String own = attr(body, name);
+        if (own != null) return number(own, fallback);
+        if (wanted != null) {
+            for (Element root : new Element[] {layout, master}) {
+                Element twin = root == null ? null : placeholderElement(wanted, root);
+                String found = attr(twin == null ? null : desc(twin, "bodyPr"), name);
+                if (found != null) return number(found, fallback);
+            }
+        }
+        return fallback;
     }
 
     private static Element placeholderElement(String[] wanted, Element root) {
@@ -1493,6 +1637,30 @@ final class Pptx extends Deck {
             return document.getDocumentElement();
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /// Шрифти, вбудовані в саму презентацію (`ppt/fonts/*.fntdata`, EOT зі стисненням MTX), — як у PowerPoint, на Mac
+    /// (EmbeddedFonts.swift) і Windows: кожне накреслення з `embeddedFontLst` розпаковує `EotDecoder`, і шрифт стає
+    /// доступним за ім'ям сімейства (`PptxEmbeddedFonts.add`). Не розпакувалося — без нього, слайд усе одно покажеться.
+    private void registerEmbeddedFonts(Element presentation, Map<String, String> relations) {
+        for (Element entry : descs(presentation, "embeddedFont")) {
+            String family = attr(child(entry, "font"), "typeface");
+            if (family == null || family.isEmpty()) continue;
+            for (Element holder : children(entry, null)) {
+                String slot = local(holder);
+                if (!slot.equals("regular") && !slot.equals("bold") && !slot.equals("italic") && !slot.equals("boldItalic")) continue;
+                String rel = attrEnding(holder, ":id");
+                String target = rel == null ? null : relations.get(rel);
+                ZipEntry part = target == null ? null : entries.get(resolve(target, "ppt/presentation.xml"));
+                if (part == null) continue;
+                try (InputStream in = zip.getInputStream(part)) {
+                    byte[] ttf = EotDecoder.toTtf(ModuleReaders.readAll(in));
+                    if (ttf != null) PptxEmbeddedFonts.add(family, ttf);
+                } catch (Throwable ignored) {
+                    // Пошкоджена частина архіву — без цього шрифту.
+                }
+            }
         }
     }
 

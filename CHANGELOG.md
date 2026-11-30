@@ -1,5 +1,35 @@
 # Зміни · Changelog
 
+## 1.0.7 — презентації: шрифти з файла, інтервали, фігури · Presentations: fonts from the file, spacing, shapes
+
+**Українська**
+
+- **Шрифти, вбудовані в презентацію** (DM Sans, Anton, League Spartan тощо), читаються з самого файла — як у PowerPoint:
+  нічого встановлювати не треба. Вшиті в програму шрифти прибрано.
+- **Інтервали й поля тексту як у PowerPoint:** одинарний рядок — 1,2 кегля × міжрядковий інтервал абзацу; поля — з файла.
+  Великі заголовки більше не налазять на текст.
+- **Кегль у пунктах висоти слайда:** на слайдах 11,25 дюйма текст був приблизно в півтора раза більшим.
+- **Фігури з власним контуром** (трапеції, шеврони, стрілки) малюються як у PowerPoint; поворот групи застосовується до
+  всіх фігур у групі (вертикальна лінія-хребет у схемах ієрархії стоїть вертикально).
+- Так само, як «Слово» 1.4.9 для Mac і Windows.
+
+Перевірено збіркою; на ефекти й графіку — на емуляторі Android 5.0 (API 21): графіка 10 з 10, ефекти 42 з 42. На телефоні
+перевіряється після встановлення.
+
+**English**
+
+- **Fonts embedded in the presentation** (DM Sans, Anton, League Spartan and others) are read from the file itself, as in
+  PowerPoint: nothing to install. Fonts bundled with the app have been removed.
+- **Line height and text insets as in PowerPoint:** a single line = 1.2 × font size × the paragraph's line spacing; insets
+  come from the file. Large headings no longer overlap the text below.
+- **Font size in points of the slide height:** on 11.25-inch slides text had been about 1.5× too large.
+- **Shapes with custom outlines** (trapezoids, chevrons, arrows) are drawn as in PowerPoint; group rotation applies to every
+  shape in the group (the vertical spine of hierarchy diagrams is vertical again).
+- Same as «Слово» 1.4.9 for macOS and Windows.
+
+Build-checked; effects and graphics on an Android 5.0 (API 21) emulator: graphics 10/10, effects 42/42. To be verified on the
+phone after installation.
+
 ## 1.0.6 — RTSP по UDP · RTSP over UDP
 
 **Українська**
