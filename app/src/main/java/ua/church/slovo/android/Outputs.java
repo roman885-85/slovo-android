@@ -89,6 +89,9 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         /// Miracast: маршрут Android.
         Object route;
         private boolean autoTried;
+        /// Повторні підключення після обриву (щоб не крутитись без кінця).
+        private long lostWindow;
+        private int lostCount;
     }
 
     /// Розмова з одним приймачем.
@@ -762,7 +765,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                     // Перші шматки HLS — ще до того, як приймач їх попросить (Chromecast не чекає довго).
                     if (!d.kind.equals(DLNA)) {
                         until = System.currentTimeMillis() + 10_000;
-                        while (LiveStream.hlsWarm() < 2 && System.currentTimeMillis() < until) Thread.sleep(200);
+                        while (LiveStream.hlsSeconds() < 5 && System.currentTimeMillis() < until) Thread.sleep(200);
                     }
                 }
                 note(d, "підключаюся (" + (stream ? "потік зали" + (DLNA.equals(d.kind) ? (LiveStream.dlnaLive() ? ", живий" : ", звичайний") : "") : mode() == MODE_PAGE ? "сторінка зали" : "кадри й відео") + ") " + d.host + ":" + d.port + (d.model.isEmpty() ? "" : " · " + d.model));
@@ -782,6 +785,40 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                 d.state = W.t("не вдалося: ") + brief(e);
                 main.post(Outputs::streamIfNeeded);
             }
+            changed();
+        });
+    }
+
+    /// Chromecast: з'єднання обірвалось. Приймач сам закрив показ (пультом увімкнули інше) — не відбираємо екран назад;
+    /// обрив мережі — підключаємось знову (не більше трьох разів за дві хвилини).
+    private static void lost(Device d, Session s, boolean byReceiver) {
+        main.post(() -> {
+            if (d.session != s) return;
+            d.session = null;
+            d.connected = false;
+            pool.execute(s::close);
+            boolean again = false;
+            if (byReceiver) {
+                note(d, "приймач закрив показ");
+                d.state = W.t("приймач закрив показ");
+                d.on = false;
+                d.autoTried = true;
+                save();
+            } else {
+                long now = System.currentTimeMillis();
+                if (now - d.lostWindow > 120_000) {
+                    d.lostWindow = now;
+                    d.lostCount = 0;
+                }
+                again = d.on && ++d.lostCount <= 3;
+                note(d, "зв'язок обірвався" + (again ? " — підключаюся знову" : ""));
+                d.state = W.t("зв'язок втрачено: ") + W.t("з'єднання закрито");
+                d.autoTried = !again;
+            }
+            if (again) main.postDelayed(() -> {
+                if (d.session == null && d.on) toggle(d);
+            }, 3000);
+            else streamIfNeeded();
             changed();
         });
     }
@@ -962,7 +999,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         if (!LiveStream.on()) throw new Refused(W.t("потік зали не запустився"));
         if (hls) {
             until = System.currentTimeMillis() + 10_000;
-            while (LiveStream.hlsWarm() < 2 && System.currentTimeMillis() < until) Thread.sleep(200);
+            while (LiveStream.hlsSeconds() < 5 && System.currentTimeMillis() < until) Thread.sleep(200);
         }
     }
 
@@ -1020,6 +1057,11 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         private String lastPlayer = "";
         /// YouTube у режимі кадрів показано потоком — потік лишається потрібним, поки підключено.
         private volatile boolean borrowed;
+        /// Закриваємо самі (не обрив) і чи приймач сам закрив показ.
+        private volatile boolean closing, endedByReceiver;
+        /// Повторні завантаження після помилки приймача (не більше п'яти за дві хвилини).
+        private long retryWindow;
+        private int retries;
 
         CastSession(Device d, boolean stream) {
             device = d;
@@ -1129,11 +1171,38 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
 
         @Override
         public void close() {
+            closing = true;
             try {
                 if (alive) send(NS_RECEIVER, "receiver-0", new JSONObject().put("type", "STOP").put("requestId", request++));
             } catch (Exception ignored) { }
             alive = false;
             try { if (socket != null) socket.close(); } catch (Exception ignored) { }
+        }
+
+        /// Приймач не зміг показати (мережа, запас потоку вичерпано) — завантажити ще раз, а не лишати порожній екран.
+        private void retry(String why) {
+            long now = System.currentTimeMillis();
+            if (now - retryWindow > 120_000) {
+                retryWindow = now;
+                retries = 0;
+            }
+            if (!alive || ++retries > 5) {
+                note(device, "помилка показу (" + why + ") — більше не пробую");
+                return;
+            }
+            note(device, "помилка показу (" + why + ") — завантажую знову, спроба " + retries);
+            main.postDelayed(() -> pool.execute(() -> {
+                synchronized (CastSession.this) {
+                    if (!alive || device.session != CastSession.this) return;
+                    loaded = "";
+                    mediaSession = -1;
+                    try {
+                        push();
+                    } catch (Exception e) {
+                        note(device, "не вдалося: " + e);
+                    }
+                }
+            }), 2000);
         }
 
         // Повідомлення CastMessage (protobuf): версія, звідки, кому, простір назв, тип, рядок.
@@ -1206,6 +1275,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
             } catch (Exception ignored) {
             } finally {
                 alive = false;
+                if (!closing) lost(device, this, endedByReceiver);
             }
         }
 
@@ -1235,17 +1305,29 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                         if ("ERROR".equals(idle)) {
                             device.state = W.t("Chromecast не зміг це відтворити");
                             changed();
+                            retry("ERROR");
+                        } else if ("FINISHED".equals(idle) && (stream || borrowed)) {
+                            retry("потік скінчився");   // живий потік не має закінчуватись
+                        } else if ("PLAYING".equals(player) && !device.state.isEmpty()) {
+                            device.state = "";
+                            changed();
                         }
                     }
                 } else if ("LOAD_FAILED".equals(type) || "LOAD_CANCELLED".equals(type) || "INVALID_REQUEST".equals(type)) {
                     note(device, type + " " + payload);
-                    device.state = W.t("Chromecast не зміг це відтворити");
-                    changed();
+                    // «Скасовано» — це коли нове завантаження замінило попереднє: не помилка.
+                    if (!"LOAD_CANCELLED".equals(type)) {
+                        device.state = W.t("Chromecast не зміг це відтворити");
+                        changed();
+                    }
+                    if ("LOAD_FAILED".equals(type)) retry(type);
                 } else if ("LAUNCH_ERROR".equals(type)) {
                     note(device, "LAUNCH_ERROR " + payload);
                     device.state = W.t("приймач не запустив програму показу");
                 } else if ("CLOSE".equals(type)) {
+                    endedByReceiver = true;
                     alive = false;
+                    try { socket.close(); } catch (Exception ignored) { }
                 }
             } catch (Exception ignored) { }
         }

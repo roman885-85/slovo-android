@@ -1,5 +1,33 @@
 # Зміни · Changelog
 
+## 1.0.8 — Chromecast: картинка не зникає · Chromecast: the picture no longer disappears
+
+**Українська**
+
+- **Chromecast («Потік зали») більше не лишає порожній екран:** перелік шматків відео зроблено за правилами HLS (ціль 2 с,
+  у переліку ~17 с, старт із запасом 5 с, ключовий кадр щосекунди). Раніше на нерівному Wi-Fi приймач раз у раз вискакував
+  за перелік — екран був порожнім, інколи на мить з'являлась частина картинки. Так само для Apple TV (AirPlay).
+- Якщо Chromecast повідомляє про помилку показу, «Слово» саме завантажує потік знову; після обриву зв'язку —
+  перепідключається. Якщо показ закрили на телевізорі (увімкнули інше), екран назад не забирається — «приймач закрив показ».
+- Затримка на Chromecast тепер близько 5–7 с — це запас, щоб картинка не зникала. Для залу без затримки — кабель,
+  Miracast або NDI.
+
+Перевірено на емуляторі Android і імітаторі Chromecast (плеєр Shaka з нерівною мережею — 70 с без зупинок); на справжньому
+Chromecast — перевіряється після встановлення.
+
+**English**
+
+- **Chromecast (“Hall stream”) no longer leaves a blank screen:** the video playlist now follows the HLS rules (2 s target,
+  ~17 s of segments, 5 s start offset, a key frame every second). On a jittery Wi-Fi the receiver used to fall out of the
+  playlist, showing nothing or a flash of picture. The same for Apple TV (AirPlay).
+- On a playback error Slovo reloads the stream; after a dropped connection it reconnects. If the show was closed on the TV
+  (something else was started), Slovo does not grab the screen back.
+- Latency on Chromecast is now about 5–7 s — the price of a stable picture. For a hall without delay use a cable,
+  Miracast or NDI.
+
+Tested on the Android emulator and a Chromecast imitator (Shaka player over a jittery network: 70 s without stalls); to be
+verified on a real Chromecast after installation.
+
 ## 1.0.7 — презентації: шрифти з файла, інтервали, фігури · Presentations: fonts from the file, spacing, shapes
 
 **Українська**

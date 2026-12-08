@@ -539,7 +539,8 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
         boolean tsWanted = srt.clients() > 0 || !http.isEmpty() || hlsWanted || udp != null;
         if (!tsWanted) return;
         if (keyframe) lastKeyUs = ptsUs;
-        else if ((hlsWanted || dlnaWatching()) && ptsUs - lastKeyUs > 500_000) requestKeyFrame();   // шматки HLS — що півсекунди; телевізор DLNA починає з ключового кадру — частіше, менше чекати
+        // Шматки HLS — близько секунди (ключовий кадр щосекунди); телевізор DLNA починає з ключового кадру — частіше, менше чекати.
+        else if (hlsWanted && ptsUs - lastKeyUs > 1_000_000 || dlnaWatching() && ptsUs - lastKeyUs > 500_000) requestKeyFrame();
         byte[] packets = ts.video(unit, pts90, keyframe);
         srt.ts(packets, keyframe);
         for (HttpClient c : http) c.send(packets, keyframe);
@@ -973,6 +974,14 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
         if (s == null) return 0;
         s.hls.warm();
         return s.hls.ready();
+    }
+
+    /// Скільки секунд HLS уже нарізано (приймач підключаємо, коли є запас).
+    static double hlsSeconds() {
+        LiveStream s = I;
+        if (s == null) return 0;
+        s.hls.warm();
+        return s.hls.seconds();
     }
 
     /// Чи забирає хтось шматки HLS (для «Виводів»).
