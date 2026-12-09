@@ -259,7 +259,21 @@ final class OutputsPanel extends Panel {
 
         // Chromecast: живий потік (сторінка через DashCast, ~0,2 с) чи HLS у стандартному приймачі (секунди запасу, зі звуком).
         f.toggle(R.drawable.ic_cast, W.t("Живий потік на телевізори (≈0,2 с)"), "castLive", true, Outputs::modeChanged);
-        f.note(W.t("Телевізор відкриває сторінку «Слова» й грає кадри одразу, як вони виходять, — затримка близько 0,2 с, плавно, без накопичення. Chromecast — через приймач DashCast; телевізор, знайдений як DLNA чи AirPlay, — через Chromecast того самого телевізора, а Samsung і LG — у їхньому браузері (перший раз дозвольте «Слову» пультом). Звуку в живому потоці немає (звук — із колонок зали). Не вийшло за 15–20 с — «Слово» саме покаже звичайним потоком (зі звуком, затримка секунди). Вимкнено — завжди звичайний потік."));
+        f.toggle(R.drawable.ic_cast, W.t("Картинка по WebRTC (UDP) — пробно"), "liveRtc", false, Outputs::modeChanged);
+        f.note(W.t("WebRTC — це UDP з вимірюванням мережі: на Wi-Fi, що то відпускає, то душить, картинка не застигає «слайдами», як на TCP (WebSocket). Поки що пробно й вимкнено: на деяких телевізорах картинка не складається — тоді за 7 с телевізор сам перейде на WebSocket. Звук іде окремо, WebSocket-ом."));
+        f.note(W.t("Телевізор відкриває сторінку «Слова» й грає картинку зі звуком одразу, як вони виходять, — затримка близько 0,2 с, плавно, без накопичення. Chromecast — через власний приймач «Church Cast» (заставка з емблемою церкви); телевізор, знайдений як DLNA чи AirPlay, — через Chromecast того самого телевізора, а Samsung і LG — у їхньому браузері (перший раз дозвольте «Слову» пультом). Не вийшло за 15–20 с — «Слово» саме покаже звичайним потоком (затримка секунди). Вимкнено — завжди звичайний потік."));
+        f.row(R.drawable.ic_fullscreen, W.t("Якість трансляції"), LiveStream::qualityName, () ->
+            Ui.pick(a, W.t("Якість трансляції"), LiveStream.qualityNames(), LiveStream.quality(), i -> {
+                LiveStream.setQuality(a, i);
+                fill();
+            }));
+        f.row(R.drawable.ic_volume, W.t("Звук на телевізорах"), () -> {
+            LiveStream l = LiveStream.current();
+            return l != null ? l.soundState() : SoundTap.running() ? W.t("береться") : SoundTap.state();
+        }, () -> {
+            if (SoundTap.supported() && !SoundTap.running()) SoundTap.ask(a);
+        });
+        f.note(W.t("Типово — найвища якість: 1080p, до 8 Мбіт/с. Нерухомі слайди важать мало; на слабкому Wi-Fi «Слово» саме знижує швидкість до тієї, яку мережа пропускає, і повертає, щойно мережа дозволяє. Звук — те, що грає «Слово» (відео, пісні, YouTube); перший раз Android попросить дозволу."));
 
         f.heading(W.t("Знайдено в мережі"));
         f.row(R.drawable.ic_refresh, Outputs.scanning ? W.t("Шукаю…") : W.t("Шукати знову"), () -> {
@@ -410,7 +424,7 @@ final class OutputsPanel extends Panel {
         } else {
             address(f, "http", Server.port(), "/", R.drawable.ic_link, W.t("Сторінка зали"));
             address(f, "http", Server.port(), "/remote", R.drawable.ic_copy, W.t("Пульт у браузері"));
-            address(f, "http", Server.port(), "/tv", R.drawable.ic_media, W.t("Живий потік зали (≈0,2 с, без звуку)"));
+            address(f, "http", Server.port(), "/tv", R.drawable.ic_media, W.t("Живий потік зали (≈0,2 с)"));
             f.note(W.f("Відкрийте адресу сторінки зали в браузері будь-якого пристрою в тій самій мережі: смарт-телевізор, ноутбук біля проектора, планшет, джерело «Браузер» в OBS для трансляції. Адреса з ім'ям (%s) не змінюється, коли роутер видасть пристрою іншу цифрову адресу; старі пристрої імен .local не знають — для них цифрова. Дотик до рядка копіює адресу.", Names.host().isEmpty() ? Names.device() + ".local" : Names.host()));
         }
         noBg(f, Keying.WEB, W.t("Сторінка зали без фону (прозора)"), true);
@@ -483,7 +497,7 @@ final class OutputsPanel extends Panel {
         f.note(W.t("Ефір іде просто з телефона, без комп'ютера: те саме, що бачить зал (слайди з ефектами, відео, YouTube, титри), і звук «Слова». Ключ потоку бере сервіс: YouTube Studio → «Трансляція»; Facebook → «Відео в ефірі» → «Програма для трансляції». Ключ зберігається лише на цьому пристрої."));
 
         f.heading(W.t("Якість ефіру"));
-        f.row(R.drawable.ic_fullscreen, W.t("Розмір кадру"), () -> Prefs.i("liveW", 1280) + "×" + Prefs.i("liveW", 1280) * 9 / 16, () -> pickLiveSize());
+        f.row(R.drawable.ic_fullscreen, W.t("Розмір кадру"), () -> LiveStream.widthSetting() + "×" + LiveStream.widthSetting() * 9 / 16, () -> pickLiveSize());
         f.row(R.drawable.ic_download, W.t("Найбільша швидкість потоку"), () -> W.f("%d кбіт/с", LiveStream.kbpsSetting()), this::pickKbps);
         f.note(W.t("YouTube радить для 720p 1500–4000 кбіт/с, для 1080p — 3000–6000. Швидкість має бути меншою за вихідний інтернет церкви хоча б удвічі. На слайдах потік сам менший — нерухомий кадр важить мало. Ключовий кадр — раз на 2 с (так вимагають YouTube і Facebook)."));
         noBg(f, Keying.LIVE, W.t("Без фону"), false);
@@ -508,7 +522,7 @@ final class OutputsPanel extends Panel {
     }
 
     private void pickKbps() {
-        String[] names = {"300", "500", "800", "1000", "1500", "2500", "4000", "6000"};
+        String[] names = {"300", "500", "800", "1000", "1500", "2500", "4000", "6000", "8000", "10000"};
         Ui.pick(a, W.t("Найбільша швидкість потоку, кбіт/с"), names, -1, i -> {
             Prefs.put("liveKbps", Integer.parseInt(names[i]));
             LiveStream.restart(a);
@@ -551,7 +565,7 @@ final class OutputsPanel extends Panel {
             });
             f.row(R.drawable.ic_text, W.t("Як підключити в програмі трансляції"), () -> "", this::howTo);
         }
-        f.row(R.drawable.ic_fullscreen, W.t("Розмір кадру"), () -> Prefs.i("liveW", 1280) + "×" + Prefs.i("liveW", 1280) * 9 / 16, () -> {
+        f.row(R.drawable.ic_fullscreen, W.t("Розмір кадру"), () -> LiveStream.widthSetting() + "×" + LiveStream.widthSetting() * 9 / 16, () -> {
             String[] names = {"640×360", "960×540", "1280×720", "1920×1080"};
             int[] widths = {640, 960, 1280, 1920};
             Ui.pick(a, W.t("Розмір кадру"), names, -1, i -> {
@@ -561,7 +575,7 @@ final class OutputsPanel extends Panel {
             });
         });
         f.row(R.drawable.ic_download, W.t("Найбільша швидкість потоку"), () -> W.f("%d кбіт/с", LiveStream.kbpsSetting()), () -> {
-            String[] names = {"300", "500", "800", "1000", "1500", "2500", "4000", "6000"};
+            String[] names = {"300", "500", "800", "1000", "1500", "2500", "4000", "6000", "8000", "10000"};
             Ui.pick(a, W.t("Найбільша швидкість потоку, кбіт/с"), names, -1, i -> {
                 Prefs.put("liveKbps", Integer.parseInt(names[i]));
                 LiveStream.restart(a);

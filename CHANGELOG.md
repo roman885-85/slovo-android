@@ -1,5 +1,53 @@
 # Зміни · Changelog
 
+## 1.0.12 — звук у живому потоці, налаштування якості, плавний потік на слабкому Wi-Fi · sound in the live stream, quality setting, smooth stream on weak Wi-Fi
+
+**Українська**
+
+- **Звук у живому потоці на телевізорі.** Усе, що грає «Слово» (відео, аудіо, YouTube), іде в тому ж потоці (AAC 128 кбіт/с)
+  і лунає на телевізорі разом із картинкою; затримка 0,2–0,3 с. Потрібен дозвіл «Звук на телевізорах» (Android 10+) — один раз.
+  Немає звуку чи дозволу — картинка йде без нього, як і раніше.
+- **Якість трансляції** («Бездротові екрани»): «Найвища» 1080p до 8 Мбіт/с (типово), «Висока» 1080p до 5, «Звичайна» 720p
+  до 2,5, «Економна» 540p до 1,2 Мбіт/с. Раніше було 720p.
+- **Без «слайдів» на слабкому Wi-Fi.** Раніше кадри, що чекали понад 0,4 с, скидалися всі, а ключовий кадр 1080p пишеться
+  довше — і на телевізорі картинка оновлювалась раз на кілька секунд. Тепер межа відставання йде за часом запису ключового
+  кадру, замість скидання всього «Слово» перескакує на найновіший ключовий кадр у черзі, пропускну здатність міряє за
+  періодами, коли черга не порожніла, швидкість не опускає нижче межі за розміром кадру, а починає з 2,5 Мбіт/с і підвищує
+  (×1,4 раз на 4 с), доки мережа тягне. На каналі 3 Мбіт/с і цілі 8 Мбіт/с: 33 кадри/с із затримкою 0,6 с (було 5 кадрів/с
+  і 3–10 с).
+- **Власний приймач «Church Cast» зареєстровано** (A582223D, сторінка — https://baptist.com.ua/church-cast.html). «Слово»
+  пробує його першим; телевізор ще не знає — одразу DashCast, як у 1.0.11. Цей телевізор поки відповідає «приймач не знайдено».
+- Повторна відправка адреси сторінки телевізору, поки не відкрилась; ключ приймача — у налаштуваннях стенда.
+- **Пробно: картинка на телевізор по WebRTC (UDP)** («Бездротові екрани» → «Картинка по WebRTC (UDP) — пробно», типово
+  вимкнено). Телефон шле кадри H.264 із того ж кодера без перекодування (бібліотека libwebrtc, +16 МБ до програми), мережу
+  міряє сам WebRTC, швидкість кодера йде за його оцінкою, а втрачений кадр лікується повтором чи новим ключовим кадром без
+  зупинки всього потоку. Звук іде окремо, WebSocket-ом. Перевірка (телефоном був емулятор, телевізор — справжній Chromecast):
+  із рухомою картинкою 30 кадрів/с, затримка ≈ 0,25 с, без утрат; нерухома картинка (слайд) на тому телевізорі поки не
+  розкодовується — причину шукаємо, тому типово вимкнено. Не склалося за 7 с — телевізор сам переходить на WebSocket.
+
+**English**
+
+- **Sound in the live stream on the TV.** Everything Slovo plays (video, audio, YouTube) goes in the same stream (AAC 128 kbit/s)
+  and sounds on the TV together with the picture; 0.2–0.3 s delay. Needs the "Sound on TVs" permission (Android 10+), once.
+  No sound or permission — the picture goes without it, as before.
+- **Stream quality** (Wireless screens): "Highest" 1080p up to 8 Mbit/s (default), "High" 1080p up to 5, "Normal" 720p up to
+  2.5, "Economy" 540p up to 1.2 Mbit/s. It used to be 720p.
+- **No "slides" on weak Wi-Fi.** Before, all frames waiting longer than 0.4 s were dropped, and a 1080p keyframe takes longer
+  to send — so the TV picture updated once every few seconds. Now the lag limit follows the keyframe send time, instead of
+  dropping everything Slovo jumps to the newest keyframe in the queue, measures capacity over periods when the queue did not
+  empty, keeps the rate above a floor for the frame size, and starts at 2.5 Mbit/s and raises it (×1.4 every 4 s) while the
+  network keeps up. On a 3 Mbit/s link with an 8 Mbit/s target: 33 fps at 0.6 s delay (was 5 fps and 3–10 s).
+- **Own "Church Cast" receiver registered** (A582223D, page https://baptist.com.ua/church-cast.html). Slovo tries it first;
+  if the TV does not know it yet — DashCast right away, as in 1.0.11. This TV still answers "receiver not found".
+- The page address is re-sent to the TV until it opens.
+- **Experimental: picture to the TV over WebRTC (UDP)** (Wireless screens → "Picture over WebRTC (UDP) — experimental", off by
+  default). The phone sends the H.264 frames from the same encoder without re-encoding (libwebrtc, +16 MB to the app), WebRTC
+  measures the network itself, the encoder rate follows its estimate, and a lost frame is healed by a retransmit or a new
+  keyframe without stopping the whole stream. Sound goes separately, over WebSocket. Checked (the emulator was the phone, the
+  TV a real Chromecast): with moving picture 30 fps, ≈ 0.25 s delay, no loss; a still picture (a slide) is not yet decoded on
+  that TV — we are looking for the cause, so it is off by default. If it does not come together in 7 s, the TV switches to
+  WebSocket by itself.
+
 ## 1.0.11 — живий потік на телевізорах (Chromecast, DLNA, AirPlay): 0,2 с замість 15 · live stream to TVs: 0.2 s instead of 15
 
 **Українська**

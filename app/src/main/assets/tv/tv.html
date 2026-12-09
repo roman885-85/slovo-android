@@ -1,13 +1,19 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Church Cast</title>
-<!-- Живий потік зали для Chromecast (DashCast): H.264 кадрами через WebSocket → jMuxer → MSE.
-     Так виводять живе відео на Chromecast go2rtc/WebRTC для Home Assistant; затримка на телевізорі ~0,2 с
-     (стандартний приймач Chromecast грає HLS із запасом у секунди). Заміри сторінка шле на /tvstat.
-     Поки картинки ще (чи вже) нема — заставка «Church Cast» з емблемою церкви. Написи {{…}} підставляє Server мовою програми. -->
+<!-- Живий потік зали для телевізорів (Chromecast через «Church Cast» чи DashCast, браузер Samsung/LG, будь-який браузер).
+     Картинка: WebRTC (UDP) — телефон пропонує з'єднання на /rtc/offer, сторінка відповідає на /rtc/answer; мережа, яка то
+     відпускає, то душить, не зупиняє потік, як TCP. Звук (AAC) — WebSocket → jMuxer → MSE у прихованому <audio>.
+     Не вийшло з WebRTC за 7 с (старий браузер, мережа без UDP) — усе, і картинка теж, WebSocket-ом (H.264 → jMuxer → MSE),
+     як у 1.0.11; затримка ~0,2 с (стандартний приймач Chromecast грає HLS із запасом у секунди).
+     Заміри сторінка шле на /tvstat. Поки картинки ще (чи вже) нема — заставка «Church Cast» з емблемою церкви.
+     Написи {{…}} підставляє Server мовою програми. -->
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
 video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #d{position:fixed;right:24px;bottom:20px;color:#0f0;font:26px monospace;background:rgba(0,0,0,.6);padding:6px 12px;display:none;z-index:3}
+#h{position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);z-index:4;display:none;cursor:pointer;
+  font:500 2.6vh Roboto,'Google Sans',Arial,sans-serif;color:#fff;background:rgba(10,20,36,.82);border:1px solid rgba(255,177,0,.55);
+  border-radius:4vh;padding:1.4vh 3vh}
 #s{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;
   background:radial-gradient(ellipse at 50% 40%,#1c2f52 0%,#0b1424 55%,#03060c 100%);
   font-family:Roboto,'Google Sans',Arial,sans-serif;color:#fff;transition:opacity .8s ease}
@@ -22,17 +28,25 @@ video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;backgroun
 @keyframes p{0%,100%{opacity:.2;transform:scale(.8)}40%{opacity:1;transform:scale(1.1)}}
 @keyframes in{from{opacity:0;transform:translateY(2vh)}to{opacity:1;transform:none}}
 </style></head>
-<body><video id="v" muted autoplay playsinline></video>
+<body><video id="v" muted autoplay playsinline></video><audio id="a" autoplay></audio>
 <div id="s"><img src="/tv-logo.png" alt=""><div class="n">Church <b>Cast</b></div><div class="t" id="st">{{connecting}}</div><div class="p"><i></i><i></i><i></i></div></div>
+<div id="h">🔇 {{tapSound}}</div>
 <div id="d"></div><div id="tx" hidden data-waiting="{{waiting}}" data-lost="{{lost}}"></div>
 <script src="/jmuxer.min.js"></script>
 <script>
 'use strict';
-const v = document.getElementById('v'), d = document.getElementById('d'), s = document.getElementById('s'), st = document.getElementById('st');
+const v = document.getElementById('v'), au = document.getElementById('a'), d = document.getElementById('d'), s = document.getElementById('s'), st = document.getElementById('st');
+const h = document.getElementById('h');
 const tx = document.getElementById("tx").dataset;
 const debug = /[?&]debug=1/.test(location.search);
 if (debug) d.style.display = 'block';
 let offset = 0, jm = null, ws = null, prevPts = 0, carry = 0, media = 0, map = [], jumps = 0, arr = 0, frames = 0, lastMsg = 0, gen = 0, shown = false;
+// Звук: чи є доріжка, перша мітка картинки (звук раніше за неї — геть), попередня мітка звуку й перенесений залишок.
+let audio = false, v0 = -1, prevA = 0, carryA = 0, aframes = 0;
+// WebRTC: картинка йде не WebSocket-ом, а з'єднанням pc (rtcMode), звук — WebSocket-ом у <audio>.
+let rtcMode = false, pc = null, lastCT = 0, rstat = { fps: -1, jb: 0, rtt: 0, lost: 0, kbps: 0, freeze: 0, bytes: 0, at: 0, frames: 0 };
+// Браузер не дозволив грати зі звуком без натиску (звичайний браузер; Chromecast і телевізори дозволяють) — граємо тихо.
+let muteForced = false;
 
 // Заставка: показати з написом чи сховати (плавно).
 function splash(on, text) {
@@ -51,59 +65,214 @@ async function sync() {
   }
 }
 
+function play() {
+  const el = rtcMode ? au : v;
+  if (rtcMode && v.paused && v.srcObject) v.play().catch(() => {});
+  if (rtcMode && !jm) return;
+  if (!el.paused) return;
+  el.play().catch(err => {
+    if (audio && !el.muted && err && err.name === 'NotAllowedError') { el.muted = true; muteForced = true; el.play().catch(() => {}); }
+  });
+}
+
+// Будь-який натиск (миша, пульт, екран) вмикає звук, якщо браузер його притримав.
+function unmute() { if (muteForced) { muteForced = false; (rtcMode ? au : v).muted = false; play(); h.style.display = 'none'; } }
+document.addEventListener('click', unmute);
+document.addEventListener('keydown', unmute);
+document.addEventListener('touchend', unmute);
+
+function makeMuxer(withAudio, rtc) {
+  try { if (jm) jm.destroy(); } catch (e) {}
+  jm = null;
+  audio = withAudio;
+  rtcMode = !!rtc;
+  if (rtc) {
+    // Картинку несе WebRTC; <audio> лише грає звук (AAC) з WebSocket.
+    v.muted = true;
+    if (withAudio) { au.muted = muteForced; jm = new JMuxer({ node: 'a', mode: 'audio', flushingTime: 0, clearBuffer: true, debug: false }); }
+    return;
+  }
+  v.muted = !withAudio || muteForced;
+  jm = new JMuxer({ node: 'v', mode: withAudio ? 'both' : 'video', flushingTime: 0, fps: 30, clearBuffer: true, debug: false });
+}
+
+// WebRTC не вийшов (старий браузер, UDP не проходить, не прийшла картинка): пам'ятаємо 10 хв і беремо WebSocket.
+// Події сторінки — у журнал телефона (SlovoTv): без них не видно, що робиться на телевізорі, коли картинки нема.
+const t0 = Date.now();
+function ev(what) { try { fetch('/tvstat?evt=' + encodeURIComponent((Date.now() - t0) + ' мс: ' + String(what).slice(0, 1500))).catch(() => {}); } catch (e) {} }
+window.onerror = (m, src, line) => ev('помилка: ' + m + ' @' + line);
+ev('сторінка завантажена');
+
+function rtcBad() { try { return Date.now() - (+sessionStorage.getItem('rtcBad') || 0) < 600000; } catch (e) { return false; } }
+function rtcWanted() { return !!window.RTCPeerConnection && !/[?&]rtc=0/.test(location.search) && !rtcBad(); }
+function stopRtc() {
+  try { if (pc) pc.close(); } catch (e) {}
+  pc = null; v.srcObject = null;
+}
+async function rtcSnap() {
+  try {
+    if (!pc) return 'нема з\'єднання';
+    const rep = await pc.getStats(); let o = '', codec = {};
+    rep.forEach(x => { if (x.type === 'codec') codec[x.id] = x.mimeType + ' ' + (x.sdpFmtpLine || ''); });
+    rep.forEach(x => {
+      if (x.type === 'inbound-rtp' && x.kind === 'video') {
+        const keep = {};
+        for (const k in x) if (typeof x[k] === 'number' || typeof x[k] === 'string') keep[k] = x[k];
+        delete keep.id; delete keep.timestamp; delete keep.ssrc; delete keep.transportId;
+        o = JSON.stringify(keep) + ' кодек ' + (codec[x.codecId] || '?');
+      }
+    });
+    return o || 'нема inbound-rtp';
+  } catch (e) { return 'знімок: ' + e; }
+}
+async function rtcFailed(why) {
+  ev('WebRTC не вийшов: ' + why + ' · ' + await rtcSnap() + ' · відео ' + v.videoWidth + '×' + v.videoHeight + ' готовність ' + v.readyState + (v.error ? ' помилка ' + v.error.code : ''));
+  try { sessionStorage.setItem('rtcBad', Date.now()); } catch (e) {}
+  fetch('/tvstat?rtcfail=' + encodeURIComponent(String(why).slice(0, 120))).catch(() => {});
+  stopRtc();
+  try { if (ws) ws.close(); } catch (e) {}
+}
+
+// Телефон пропонує (offer) — телевізор відповідає; адреси збираємо до кінця (без trickle).
+async function startRtc(my) {
+  stopRtc();
+  const conn = new RTCPeerConnection({ iceServers: [] });
+  pc = conn;
+  conn.ontrack = e => {
+    ev('прийшла доріжка ' + e.track.kind);
+    if (my !== gen || pc !== conn) return;
+    v.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+    play();
+  };
+  conn.oniceconnectionstatechange = () => ev('ICE ' + conn.iceConnectionState);
+  conn.onconnectionstatechange = () => { ev('з\'єднання ' + conn.connectionState); if (my === gen && pc === conn && conn.connectionState === 'failed') rtcFailed('connection failed'); };
+  try {
+    const r = await fetch('/rtc/offer'); if (!r.ok) throw new Error('offer ' + r.status);
+    const o = await r.json();
+    if (my !== gen || pc !== conn) return;
+    await conn.setRemoteDescription({ type: 'offer', sdp: o.sdp });
+    await conn.setLocalDescription(await conn.createAnswer());
+    await new Promise(res => {
+      if (conn.iceGatheringState === 'complete') return res();
+      conn.onicegatheringstatechange = () => { if (conn.iceGatheringState === 'complete') res(); };
+      setTimeout(res, 2000);
+    });
+    ev('відповідь готова');
+    const a = await fetch('/rtc/answer?id=' + o.id, { method: 'POST', body: conn.localDescription.sdp });
+    if (!a.ok) throw new Error('answer ' + a.status);
+  } catch (e) { if (my === gen && pc === conn) rtcFailed(e && e.message || e); return; }
+  v.onloadeddata = () => ev('перший кадр ' + v.videoWidth + '×' + v.videoHeight);
+  v.onerror = () => ev('помилка відео ' + (v.error && v.error.code));
+  setTimeout(() => { if (my === gen && pc === conn && !(v.readyState >= 2 && v.currentTime > 0)) rtcFailed('no picture in 7 s'); }, 7000);
+}
+
+// Заміри WebRTC: кадри/с, запас у буфері приймача (jitter buffer), час туди-назад, утрати, швидкість.
+async function rtcStats() {
+  if (!pc) return;
+  try {
+    const rep = await pc.getStats(); let inb = null, pair = null;
+    rep.forEach(x => { if (x.type === 'inbound-rtp' && x.kind === 'video') inb = x; else if (x.type === 'candidate-pair' && (x.nominated || x.state === 'succeeded') && x.currentRoundTripTime != null) pair = x; });
+    const now = Date.now();
+    if (inb) {
+      if (rstat.at) { rstat.kbps = Math.round((inb.bytesReceived - rstat.bytes) * 8 / Math.max(1, now - rstat.at)); rstat.fps = (inb.framesDecoded - rstat.frames) * 1000 / Math.max(1, now - rstat.at); }
+      rstat.bytes = inb.bytesReceived; rstat.frames = inb.framesDecoded; rstat.at = now;
+      rstat.jb = inb.jitterBufferEmittedCount ? inb.jitterBufferDelay / inb.jitterBufferEmittedCount * 1000 : 0;
+      rstat.lost = inb.packetsLost || 0; rstat.freeze = inb.freezeCount || 0;
+    }
+    if (pair) rstat.rtt = pair.currentRoundTripTime * 1000;
+  } catch (e) {}
+}
+
 function start() {
   const my = ++gen;
   try { if (jm) jm.destroy(); } catch (e) {}
-  prevPts = 0; carry = 0; media = 0; map = [];
-  jm = new JMuxer({ node: 'v', mode: 'video', flushingTime: 0, fps: 30, clearBuffer: true, debug: false });
-  ws = new WebSocket('ws://' + location.host + '/live.ws');
+  jm = null; prevPts = 0; carry = 0; media = 0; map = []; v0 = -1; prevA = 0; carryA = 0;
+  stopRtc();
+  rtcMode = false; lastCT = 0; rstat = { fps: -1, jb: 0, rtt: 0, lost: 0, kbps: 0, freeze: 0, bytes: 0, at: 0, frames: 0 };
+  const tryRtc = rtcWanted();
+  ws = new WebSocket('ws://' + location.host + '/live.ws' + (tryRtc ? '?video=0' : ''));
   ws.binaryType = 'arraybuffer';
   lastMsg = Date.now();
   ws.onopen = () => { if (my === gen && !shown) splash(true, tx.waiting); };
   ws.onmessage = e => {
     if (my !== gen) return;
-    // 8 байт — мітка кадру (мс, кодер), 8 байт — час телефона, коли кадр пішов; далі кадр H.264 (Annex-B).
-    const dv = new DataView(e.data); const pts = dv.getFloat64(0), wall = dv.getFloat64(8);
-    const data = new Uint8Array(e.data, 16);
-    lastMsg = Date.now(); arr = lastMsg + offset - wall;
+    // Першим телефон шле текст: чи буде звук.
+    if (typeof e.data === 'string') {
+      let hello = {}; try { hello = JSON.parse(e.data); } catch (x) {}
+      // rtc:true — телефон не шле картинку по WebSocket, її несе WebRTC; інакше (немає бібліотеки, вимкнено) — як було.
+      const useRtc = tryRtc && hello.rtc === true;
+      makeMuxer(!!hello.audio, useRtc);
+      if (useRtc) startRtc(my);
+      return;
+    }
+    if (!jm) makeMuxer(false);
+    // 1 байт — вид (1 картинка, 2 звук), 8 байт — мітка кадру (мс, кодер), 8 байт — час телефона, коли кадр пішов;
+    // далі кадр H.264 (Annex-B) чи AAC (ADTS).
+    const dv = new DataView(e.data); const kind = dv.getUint8(0), pts = dv.getFloat64(1), wall = dv.getFloat64(9);
+    const data = new Uint8Array(e.data, 17);
+    lastMsg = Date.now();
+    if (kind === 2) {
+      if (rtcMode && v0 < 0) v0 = pts;
+      if (!audio || !jm || v0 < 0 || pts < v0) return;
+      // Тривалість кожного кадру звуку — за мітками (як і в картинки), тож звук і картинка не розходяться; перший кадр
+      // звуку подовжено на його відстань від першого кадру картинки.
+      carryA += prevA ? Math.max(1, Math.min(500, pts - prevA)) : 1024000 / 48000 + (pts - v0); prevA = pts;
+      const dur = Math.round(carryA); carryA -= dur;
+      jm.feed({ audio: data, duration: dur }); aframes++;
+      return;
+    }
+    if (v0 < 0) v0 = pts;
+    arr = lastMsg + offset - wall;
     // jMuxer бере цілі мілісекунди: залишок переносимо, щоб шкала відео не відставала від реального часу.
     carry += prevPts ? Math.max(1, Math.min(500, pts - prevPts)) : 33; prevPts = pts;
     const dur = Math.round(carry); carry -= dur;
     map.push([media, wall]); media += dur / 1000; if (map.length > 900) map.splice(0, 450);
     jm.feed({ video: data, duration: dur }); frames++;
   };
-  ws.onclose = () => { if (my === gen) setTimeout(start, 1000); };
+  ws.onclose = () => { if (my === gen) { stopRtc(); setTimeout(start, 1000); } };
   ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
 
 function wallAt(t) { let lo = 0, hi = map.length - 1, best = null; while (lo <= hi) { const m = (lo + hi) >> 1; if (map[m][0] <= t) { best = map[m][1]; lo = m + 1; } else hi = m - 1; } return best; }
 
-// Наздоганяти ефір плавно: запас понад 0,2 с (мережа чи кодер віддали кадри пачкою) — грати на 15 % швидше, поки
-// запас не спаде до 0,1 с; стрибок до кінця — лише коли відстали понад секунду (так роблять плеєри живого відео).
+// Наздоганяти ефір плавно: запас понад 0,2 с (мережа чи кодер віддали кадри пачкою) — грати трохи швидше, поки запас
+// не спаде до 0,1 с; стрибок до кінця — лише коли відстали понад секунду. Зі звуком телевізор сам тримає ~0,15 с запасу
+// (буфер звуку), тож межі вищі (0,35 → 0,2 с) і швидше лише на 8 %: інакше музика весь час ішла б пришвидшено.
 setInterval(() => {
-  if (v.buffered.length) {
-    const end = v.buffered.end(v.buffered.length - 1), ahead = end - v.currentTime;
-    if (ahead > 1.0) { v.currentTime = end - 0.1; jumps++; v.playbackRate = 1; }
-    else if (ahead > 0.2) { if (v.playbackRate !== 1.15) v.playbackRate = 1.15; }
-    else if (ahead < 0.1 && v.playbackRate !== 1) v.playbackRate = 1;
+  // WebRTC: картинку наздоганяє сам браузер; MSE-елемент тут — лише звук. WebSocket-режим: як і раніше, картинка.
+  const el = rtcMode ? au : v;
+  if (el.buffered.length && (!rtcMode || jm)) {
+    const end = el.buffered.end(el.buffered.length - 1), ahead = end - el.currentTime;
+    const fast = audio ? 1.08 : 1.15, hi = audio ? 0.35 : 0.2, lo = audio ? 0.2 : 0.1;
+    if (ahead > 1.0) { el.currentTime = end - (audio ? 0.2 : 0.1); jumps++; el.playbackRate = 1; }
+    else if (ahead > hi) { if (el.playbackRate !== fast) el.playbackRate = fast; }
+    else if (ahead < lo && el.playbackRate !== 1) el.playbackRate = 1;
   }
-  if (v.paused) v.play().catch(() => {});
+  play();
+  if (rtcMode && v.currentTime !== lastCT) { lastCT = v.currentTime; lastMsg = Date.now(); }
   const quiet = Date.now() - lastMsg;
   // Картинка йде — сховати заставку; кадрів нема понад 2,5 с (телефон перепідключається, мережа зникла) — показати знову.
   if (quiet < 1500 && v.readyState >= 2 && v.currentTime > 0) { if (!shown) { shown = true; splash(false); } }
   else if (quiet > 2500 && shown) { shown = false; splash(true, tx.lost); }
+  h.style.display = muteForced && shown ? 'block' : 'none';
   // Потік мовчить понад 6 с — під'єднатися наново.
   if (quiet > 6000 && ws && ws.readyState === 1) { try { ws.close(); } catch (e) {} }
 }, 200);
 
-setInterval(() => {
-  const w = wallAt(v.currentTime); const lat = w ? Date.now() + offset - w : -1;
+setInterval(async () => {
+  if (rtcMode) await rtcStats();
+  const w = rtcMode ? null : wallAt(v.currentTime);
+  // WebRTC міток телефона в кадрах нема: затримка ≈ запас приймача + половина часу туди-назад + ≈ 40 мс на розкодування й показ.
+  const lat = rtcMode ? (rstat.at ? rstat.jb + rstat.rtt / 2 + 40 : -1) : (w ? Date.now() + offset - w : -1);
   const ahead = v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : -1;
   const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
-  if (debug) d.textContent = 'затримка ' + Math.round(lat) + ' мс · ' + (frames / 2) + ' к/с · пропущено ' + (q.droppedVideoFrames || 0);
-  fetch('/tvstat?lat=' + Math.round(lat) + '&arr=' + Math.round(arr) + '&ahead=' + ahead.toFixed(3) + '&fps=' + (frames / 2)
-    + '&drop=' + (q.droppedVideoFrames || 0) + '&total=' + (q.totalVideoFrames || 0) + '&jumps=' + jumps + '&rate=' + v.playbackRate + '&shown=' + (shown ? 1 : 0)).catch(() => {});
-  frames = 0;
+  if (debug) d.textContent = (rtcMode ? 'WebRTC · ' : '') + 'затримка ' + Math.round(lat) + ' мс · ' + (rtcMode ? rstat.fps.toFixed(0) : frames / 2) + ' к/с · звук ' + (aframes / 2) + ' к/с' + (v.muted ? ' (тихо)' : '') + ' · ' + v.videoWidth + '×' + v.videoHeight + ' · пропущено ' + (q.droppedVideoFrames || 0);
+  const fpsNow = rtcMode ? rstat.fps : frames / 2;
+  fetch('/tvstat?lat=' + Math.round(lat) + '&arr=' + Math.round(arr) + '&ahead=' + ahead.toFixed(3) + '&fps=' + fpsNow.toFixed(1)
+    + (rtcMode ? '&rtc=1&jb=' + Math.round(rstat.jb) + '&rtt=' + Math.round(rstat.rtt) + '&lost=' + rstat.lost + '&kbps=' + rstat.kbps + '&freeze=' + rstat.freeze : '')
+    + '&drop=' + (q.droppedVideoFrames || 0) + '&total=' + (q.totalVideoFrames || 0) + '&jumps=' + jumps + '&rate=' + v.playbackRate + '&shown=' + (shown ? 1 : 0)
+    + '&audio=' + (audio ? aframes / 2 : -1) + '&muted=' + ((rtcMode ? au : v).muted ? 1 : 0) + '&size=' + v.videoWidth + 'x' + v.videoHeight).catch(() => {});
+  frames = 0; aframes = 0;
 }, 2000);
 
 sync().then(start);

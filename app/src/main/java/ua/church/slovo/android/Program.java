@@ -188,7 +188,7 @@ final class Program implements SurfaceTexture.OnFrameAvailableListener {
     @SuppressWarnings("deprecation")
     static int[] size(Context context) {
         int w = 1280;
-        if (Prefs.b("live", false)) w = Math.max(w, Prefs.i("liveW", 1280));
+        if (Prefs.b("live", false) || LiveStream.forReceivers) w = Math.max(w, LiveStream.widthSetting());
         if (Prefs.b("ndi", false) && !Prefs.b("ndiWifi", false)) w = Math.max(w, Prefs.i("ndiW", 1280));
         w = Math.min(1920, w);
         int h = w * 9 / 16;

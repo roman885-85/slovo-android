@@ -953,6 +953,8 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         if (LiveStream.forReceivers == on) return;
         LiveStream.forReceivers = on;
         MainActivity a = MainActivity.self;
+        // Кадр зали — не менший за кадр потоку (без зовнішнього екрана: інакше 1280×720 розтягувалось би до 1080p).
+        Program.apply(a != null ? a : app);
         LiveStream.apply(a != null ? a : app);
         SoundTap.sync();
         if (on && a != null) SoundTap.outputTurnedOn(a);
@@ -1108,6 +1110,10 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
     static volatile String tvLast = "";
 
     static void tvStat(String host, Map<String, String> q) {
+        if (q.containsKey("evt")) {
+            android.util.Log.i("SlovoTv", host + " " + q.get("evt"));
+            return;
+        }
         tvLast = host + " " + new java.util.TreeMap<>(q);
         double lat;
         try { lat = Double.parseDouble(q.get("lat")) / 1000.0; } catch (Exception e) { return; }
@@ -1176,8 +1182,9 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         private static final String APP_MEDIA = "CC1AD845", APP_PAGE = "84912283";
         /// Власний приймач «Church Cast» (Google Cast SDK Developer Console; сторінка — tools/church-cast/church-cast.html на
         /// сайті церкви): одразу показує заставку «Church Cast» з емблемою й переходить на сторінку `/tv` телефона — без
-        /// заставки DashCast. Порожньо — ще не зареєстровано; стенд: `prefs:churchCastApp=…`.
-        static final String APP_CHURCH = "";
+        /// заставки DashCast. Зареєстровано 09.12.2026 (опубліковано, без показу в каталозі), сторінка
+        /// https://baptist.com.ua/church-cast.html; стенд: `prefs:churchCastApp=…` (порожньо — одразу DashCast).
+        static final String APP_CHURCH = "A582223D";
         private static final String NS_CHURCH = "urn:x-cast:ua.church.slovo";
 
         private final Device device;
@@ -1287,8 +1294,16 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                 // Адресу — одразу: поки потік запускається, на телевізорі вже наша заставка, а не заставка приймача.
                 send(pageNs, transport, new JSONObject().put("url", url).put("force", true).put("reload", false));
                 ensureStream(false);
-                long wait = sent + 15_000;
-                while (alive && !since(tvOpened, device.host, sent) && System.currentTimeMillis() < wait) Thread.sleep(200);
+                long wait = sent + 15_000, again = sent + 1500;
+                while (alive && !since(tvOpened, device.host, sent) && System.currentTimeMillis() < wait) {
+                    // Сторінка «Church Cast» вантажиться з сайту 1–3 с і до того повідомлень не приймає — повторюємо адресу,
+                    // поки телевізор не відкриє /tv (DashCast — ні: на повтор він перезавантажив би сторінку).
+                    if (NS_CHURCH.equals(pageNs) && System.currentTimeMillis() >= again) {
+                        send(pageNs, transport, new JSONObject().put("url", url));
+                        again = System.currentTimeMillis() + 1500;
+                    }
+                    Thread.sleep(200);
+                }
                 String failed = "";
                 if (since(tvOpened, device.host, sent)) {
                     liveShown = true;

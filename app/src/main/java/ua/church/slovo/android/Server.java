@@ -51,6 +51,8 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
 
     private static final Server I = new Server();
     private static Context app;
+
+    static Context context() { return app; }
     private static ServerSocket socket;
     private static volatile int port;
     private static final ExecutorService pool = Executors.newCachedThreadPool();
@@ -255,6 +257,7 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
                     .replace("{{connecting}}", html(W.t("Підключаюся до «Слова»…")))
                     .replace("{{waiting}}", html(W.t("Чекаю на картинку зали…")))
                     .replace("{{lost}}", html(W.t("Зв'язок із «Словом» перервався — під'єднуюсь знову…")))
+                    .replace("{{tapSound}}", html(W.t("Торкніться, щоб увімкнути звук")))
                     .getBytes(StandardCharsets.UTF_8));
                 break;
             case "/tv-logo.png":
@@ -271,8 +274,33 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
                 Outputs.tvStat(client.getInetAddress().getHostAddress(), query);
                 send(out, "200 OK", "text/plain", new byte[0]);
                 break;
+            case "/rtc/offer":
+                // Живий потік по WebRTC (UDP): телефон пропонує з'єднання, сторінка /tv відповідає на /rtc/answer.
+                try {
+                    send(out, "200 OK", "application/json", LiveStream.rtcOffer(app, client.getInetAddress().getHostAddress()).getBytes(StandardCharsets.UTF_8));
+                } catch (Throwable t) {
+                    android.util.Log.w("SlovoRtc", "пропозиція не вийшла: " + t);
+                    send(out, "503 Service Unavailable", "text/plain; charset=utf-8", String.valueOf(t.getMessage()).getBytes(StandardCharsets.UTF_8));
+                }
+                break;
+            case "/rtc/answer": {
+                int len = 0;
+                try { len = Math.max(0, Math.min(65536, Integer.parseInt(headers.containsKey("content-length") ? headers.get("content-length") : "0"))); } catch (Exception ignored) { }
+                byte[] body = new byte[len];
+                int got = 0, n;
+                java.io.InputStream in = client.getInputStream();
+                while (got < len && (n = in.read(body, got, len - got)) > 0) got += n;
+                try {
+                    RtcOut.answer(query.get("id"), new String(body, 0, got, StandardCharsets.UTF_8), client.getInetAddress().getHostAddress());
+                    send(out, "200 OK", "text/plain", new byte[0]);
+                } catch (Throwable t) {
+                    android.util.Log.w("SlovoRtc", "відповідь не прийнято: " + t);
+                    send(out, "409 Conflict", "text/plain; charset=utf-8", String.valueOf(t.getMessage()).getBytes(StandardCharsets.UTF_8));
+                }
+                break;
+            }
             case "/live.ws":
-                LiveStream.serveWs(client, headers.get("sec-websocket-key"), out);
+                LiveStream.serveWs(client, headers.get("sec-websocket-key"), out, "0".equals(query.get("video")));
                 break;
             case "/live.m3u8": {
                 String list = LiveStream.hlsPlaylist(client.getInetAddress().getHostAddress());
