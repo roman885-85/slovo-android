@@ -256,7 +256,7 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
     private static void applyNow(Context context) {
         boolean want = wanted();
         if (want && I == null) {
-            LiveStream s = new LiveStream(widthSetting(), fpsSetting(), kbpsSetting(),
+            LiveStream s = new LiveStream(effectiveWidth(), fpsSetting(), kbpsSetting(),
                 Prefs.i("liveGop", 2), Prefs.b("liveBaseline", false), Prefs.b("liveSound", true));
             I = s;
             s.start(context);
@@ -277,8 +277,32 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
         });
     }
 
-    /// Перезапустити з новими налаштуваннями.
+    /// Розмір кадру, який мережа змусила знизити (0 — немає): живе лише до перезапуску програми чи зміни налаштувань
+    /// власником. Власник вибрав 1080p, а Wi-Fi до телевізора не тягне навіть найменшу швидкість для нього — тоді
+    /// лишаються самі ключові кадри («слайди раз на кілька секунд»), і єдине, що виправляє, — менший кадр.
+    private static volatile int autoW;
+    private static volatile long autoAt;
+    private static volatile long autoUpMs = 300_000;
+    private static final int[] LADDER = {1920, 1280, 960};
+
+    static int effectiveWidth() {
+        int w = widthSetting(), a = autoW;
+        return a > 0 && a < w ? a : w;
+    }
+
+    /// Найменша швидкість для цієї ширини кадру (16:9) — те саме, що `wsFloorKbps`.
+    private static int floorFor(int w, int fps) {
+        return Math.max(MIN_KBPS, (int) ((long) w * (w * 9 / 16) * fps / 33_000));
+    }
+
+    /// Перезапустити з новими налаштуваннями (вибір власника скасовує автоматичне зниження розміру).
     static void restart(Context context) {
+        autoW = 0;
+        autoUpMs = 300_000;
+        restartNow(context);
+    }
+
+    private static void restartNow(Context context) {
         control.execute(() -> {
             if (I != null) {
                 I.stop();
@@ -1097,10 +1121,64 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
         if (now - wsRaiseAt < 20_000) wsHoldMs = Math.min(60_000, wsHoldMs * 2);
         int cur = rateKbps == 0 ? kbps : rateKbps;
         int floor = Math.min(wsFloorKbps(), kbps);
-        if (now - rateChangedAt < 3000 || cur <= floor) return;
+        if (cur <= floor) {
+            wsAtFloor(now, capKbps);
+            return;
+        }
+        if (now - rateChangedAt < 3000) return;
         int want = (int) (cur * 0.75);
         if (capKbps > 0) want = Math.min(want, capKbps / 3);
         setRate(cur, Math.max(floor, want), "телевізор не встигає брати живий потік, мережа пропускає ≈ " + capKbps, false);
+    }
+
+    private int floorHits;
+    private long floorSince;
+
+    /// Мережа не тримає навіть найменшу швидкість для цього розміру (скидання йдуть безперервно ≥ 5 разів за 8 с):
+    /// зменшуємо кадр на один щабель (1080p → 720p → 540p), якщо цим потоком не користується ніхто, крім телевізорів
+    /// на WebSocket і WebRTC (RTSP/SRT/RTMP/UDP чекають заданого розміру).
+    private synchronized void wsAtFloor(long now, int capKbps) {
+        if (now - floorSince > 8000) {
+            floorSince = now;
+            floorHits = 0;
+        }
+        if (++floorHits < 5) return;
+        floorHits = 0;
+        floorSince = now;
+        Context c = Server.context();
+        int next = 0;
+        for (int w : LADDER) if (w < width) { next = w; break; }
+        if (c == null || next == 0 || rtspClients() > 0 || srtClients() > 0 || Prefs.b("rtmpOn", false) || Prefs.b("udpOn", false)) return;
+        long since = now - autoAt;
+        if (autoAt > 0 && since < 120_000) autoUpMs = Math.min(1_800_000, autoUpMs * 2);   // щойно піднімали — і знову не вийшло
+        autoAt = now;
+        autoW = next;
+        String why = W.f("Wi-Fi не тримає живий потік навіть на найменшій швидкості (≈ %d кбіт/с): розмір кадру %d → %d", capKbps, width, next);
+        android.util.Log.i("SlovoAbr", why);
+        Outputs.note(null, why);
+        restartNow(c);
+    }
+
+    /// Було знижено розмір, і хвилин п'ять не було жодного скидання — пробуємо розмір вище (хіба що свіжа оцінка мережі
+    /// каже, що не потягне); не вийде — наступна спроба вдвічі пізніше (до 30 хв).
+    private void wsMaybeStepUp(long now) {
+        int a = autoW;
+        long hold = Prefs.has("autoUpMs") ? Prefs.i("autoUpMs", 300_000) : autoUpMs;   // стенд: `prefi:autoUpMs=20000`
+        if (a == 0 || now - autoAt < hold || now - wsDropAt < hold || RtcOut.active()) return;
+        int up = 0;
+        for (int i = LADDER.length - 1; i >= 0; i--) if (LADDER[i] > width) { up = LADDER[i]; break; }
+        if (up == 0) return;
+        int cap = 0;
+        for (WsClient c : ws) if (c.capKbps > 0 && now - c.capAt < 60_000) cap = cap == 0 ? c.capKbps : Math.min(cap, c.capKbps);
+        Context c = Server.context();
+        // Свіжа оцінка каже, що мережа не потягне, — не пробуємо; оцінки немає (черга не нагромаджувалась) — пробуємо.
+        if (c == null || (cap > 0 && cap < 3 * floorFor(up, fps))) return;
+        autoAt = now;
+        autoW = up >= widthSetting() ? 0 : up;
+        String why = W.f("Скидань кадрів давно не було — пробую більший розмір кадру: %d → %d", width, up);
+        android.util.Log.i("SlovoAbr", why);
+        Outputs.note(null, why);
+        restartNow(c);
     }
 
     /// Стартова швидкість для сторінки `/tv`: з обережної, далі вгору, поки мережа тягне (як і для HLS), — а не одразу
@@ -1117,7 +1195,26 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
 
     /// Живий потік іде без скидань — повертаємо швидкість (×1,4 раз на 4 с) до вибраної межі й не вище за 0,45 пропускної
     /// здатності, поки її оцінка свіжа (старша за 30 с — пробуємо вище).
+    private volatile long wsSeenAt = System.currentTimeMillis();
+
+    /// Автоматично знижений розмір кадру не мусить лишатись надовго й не для тих, хто його не просив: з'явився RTSP/SRT/ефір —
+    /// вертаємо вибраний власником; телевізорів не було понад 10 хв — теж (наступного разу мережа може бути інша).
+    private void wsAutoCheck(long now) {
+        if (!ws.isEmpty()) wsSeenAt = now;
+        if (autoW == 0) return;
+        Context c = Server.context();
+        boolean others = rtspClients() > 0 || srtClients() > 0 || Prefs.b("rtmpOn", false) || Prefs.b("udpOn", false);
+        if (c != null && (others || (ws.isEmpty() && now - wsSeenAt > 600_000))) {
+            autoW = 0;
+            autoUpMs = 300_000;
+            android.util.Log.i("SlovoAbr", "розмір кадру вертається до вибраного власником: " + widthSetting());
+            restartNow(c);
+        }
+    }
+
     private void wsRecover(long now) {
+        wsAutoCheck(now);
+        if (!ws.isEmpty()) wsMaybeStepUp(now);
         if (RtcOut.active() || ws.isEmpty() || rateKbps == 0 || rateKbps >= kbps) return;
         if (now - wsDropAt > 120_000) wsHoldMs = 10_000;
         if (now - wsDropAt < wsHoldMs || now - rateChangedAt < 4000 || now - hlsSeenAt < 30_000) return;

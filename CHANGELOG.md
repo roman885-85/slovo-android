@@ -1,5 +1,23 @@
 # Зміни · Changelog
 
+## 1.0.13 — розмір кадру живого потоку сам знижується, коли Wi-Fi не тягне · the live stream lowers its frame size by itself when Wi-Fi cannot keep up
+
+**Українська**
+
+- **Живий потік на телевізор більше не вироджується в «слайди раз на кілька секунд».** Коли Wi-Fi до телевізора не пропускає
+  навіть найменшу швидкість для вибраного розміру кадру (для 1080p це ≈ 1,9 Мбіт/с), потік тепер сам переходить на менший
+  кадр: 1080p → 720p → 540p. Вибір власника «Якість трансляції» не змінюється; через ≈ 5 хв без скидань програма пробує
+  більший розмір знову (при невдачі — вдвічі пізніше, до 30 хв). З'явились RTSP, SRT чи ефір — повертається вибраний розмір.
+  Рядок про зміну розміру — у «Журналі приймачів» і в «Звіті про стан».
+
+**English**
+
+- **The live stream to the TV no longer degrades into "a slide every few seconds".** When the Wi-Fi to the TV cannot carry even
+  the lowest rate for the chosen frame size (about 1.9 Mbit/s for 1080p), the stream now drops to a smaller frame by itself:
+  1080p → 720p → 540p. The owner's "Stream quality" choice is untouched; after about 5 minutes without dropped frames the app
+  tries the larger size again (twice as late after a failed try, up to 30 minutes). When RTSP, SRT or a broadcast needs the
+  chosen size, it comes back. The size change is noted in the receivers' journal and in the status report.
+
 ## 1.0.12 — звук у живому потоці, налаштування якості, плавний потік на слабкому Wi-Fi · sound in the live stream, quality setting, smooth stream on weak Wi-Fi
 
 **Українська**

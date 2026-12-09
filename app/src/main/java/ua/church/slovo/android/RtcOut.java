@@ -340,7 +340,10 @@ final class RtcOut {
                 if (key) {
                     nKey++;
                     if (nKey <= 3) Log.i(TAG, ip + ": ключовий кадр " + data.length + " Б, NAL " + nals(data));
-                } else nDelta++;
+                } else {
+                    nDelta++;
+                    if (nDelta <= 12) Log.i(TAG, ip + ": кадр " + data.length + " Б, NAL " + nals(data));
+                }
             }
             long now = System.currentTimeMillis();
             if (disconnectedAt != 0 && now - disconnectedAt > 10_000) {
