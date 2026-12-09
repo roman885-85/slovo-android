@@ -249,6 +249,14 @@ final class OutputsPanel extends Panel {
     }
 
     private void wirelessPage(Form f) {
+        // Miracast — на самому верху: програма не бачить його екранів сама (Android дозволяє шукати їх лише власному вікну),
+        // а це найживіший спосіб — телефон і телевізор з'єднуються напряму, без роутера й Wi-Fi зали, затримка ~0,2 с.
+        f.heading(W.t("Miracast — живий екран без роутера"));
+        f.row(R.drawable.ic_cast, W.t("Вибрати екран Miracast у вікні Android"), () -> W.t("напряму з телевізором, затримка ~0,2 с"), () -> {
+            if (!Outputs.castSettings()) Ui.info(a, W.t("Miracast"), W.t("На цьому пристрої немає вікна бездротового екрана. На Samsung — «Smart View» у шторці; на Pixel Miracast немає — беріть Chromecast."));
+        });
+        f.note(W.t("«Слово» само не бачить екранів Miracast: Android дозволяє шукати їх лише власному вікну («Трансляція», «Smart View», «Бездротовий екран»). Виберіть там телевізор — і зал піде на нього живою плавною картинкою, без роутера й слабкого Wi-Fi. Телевізор має вміти Miracast (у багатьох Android TV його немає)."));
+
         f.heading(W.t("Знайдено в мережі"));
         f.row(R.drawable.ic_refresh, Outputs.scanning ? W.t("Шукаю…") : W.t("Шукати знову"), () -> {
             if (Outputs.scanning) return "";
@@ -511,6 +519,12 @@ final class OutputsPanel extends Panel {
         });
         LiveStream live = LiveStream.current();
         String ip = Server.ip();
+        // Wi-Fi телефона — потік на телевізор іде через нього; слабкий сигнал і 2,4 ГГц — головна причина зависань.
+        f.row(R.drawable.ic_info, W.t("Wi-Fi цього телефона"), () -> {
+            String w = NetInfo.wifi(a);
+            return w.isEmpty() ? W.t("не підключено") : w + " · " + NetInfo.verdict(a);
+        }, null);
+        if (NetInfo.weak(a)) f.note(W.t("Слабкий Wi-Fi: потік на телевізор гальмуватиме. Підійдіть ближче до роутера, увімкніть 5 ГГц чи підключіть кабелем (USB-C → HDMI) або Miracast. «Слово» саме зменшує швидкість потоку, коли мережа не встигає."));
         if (live != null) {
             if (!Prefs.b("live", false) && LiveStream.forReceivers) f.note(W.t("Потік зараз увімкнено для бездротових приймачів («Потік зали»)."));
             f.row(R.drawable.ic_info, W.t("Стан"), OutputsPanel::streamState, () -> Who.show(a));

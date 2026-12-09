@@ -159,6 +159,39 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
 
     static boolean on() { return I != null && I.running; }
 
+    // MARK: Захист від повільної мережі (швидкість потоку сама підлаштовується)
+
+    /// Найменша швидкість, до якої опускаємось, кбіт/с.
+    private static final int MIN_KBPS = 250;
+    /// Швидкість кодера зараз, кбіт/с (не вище вибраної межі `kbps`).
+    private volatile int rateKbps;
+    private double deliveredEwma;
+    private long rateChangedAt;
+
+    /// Приймач забрав шматок HLS: `bytes` за `ms` мс (від початку відповіді до закриття з'єднання приймачем). Якщо мережа ледве
+    /// встигає — зменшуємо швидкість кодера (картинка простіша, але без зупинок), якщо вільно й давно — повертаємо.
+    static void delivered(long bytes, long ms) {
+        LiveStream s = I;
+        if (s != null) s.adapt(bytes, ms);
+    }
+
+    private synchronized void adapt(long bytes, long ms) {
+        if (!running || codec == null || bytes < 32 * 1024 || ms < 20) return;
+        double kbit = bytes * 8.0 / ms;   // кбіт/с, яким мережа віддала шматок (разом із затримкою відповіді — трохи занижено)
+        deliveredEwma = deliveredEwma == 0 ? kbit : deliveredEwma * 0.6 + kbit * 0.4;
+        android.util.Log.d("SlovoAbr", "шматок " + bytes / 1024 + " КБ за " + ms + " мс = " + (int) kbit + " кбіт/с; середнє " + (int) deliveredEwma + "; кодер " + (rateKbps == 0 ? kbps : rateKbps));
+        long now = System.currentTimeMillis();
+        int cur = rateKbps == 0 ? kbps : rateKbps;
+        int want = cur;
+        if (deliveredEwma < cur * 1.6) want = Math.max(MIN_KBPS, (int) (deliveredEwma / 2.2));   // ледве встигає — запас удвічі
+        else if (deliveredEwma > cur * 4 && cur < kbps && now - rateChangedAt > 8000 && lagEwma < 5000) want = Math.min(kbps, (int) (cur * 1.25));
+        if (want == cur || want > cur && now - rateChangedAt < 8000) return;
+        setRate(cur, want, "мережа віддає ≈ " + (int) deliveredEwma);
+    }
+
+    /// Швидкість кодера зараз (для «Виводів» і стенда).
+    int rateNow() { return rateKbps == 0 ? kbps : rateKbps; }
+
     /// Кадрів на секунду потоку: типово 30 — ролики йдуть 30 (чи 60) к/с, а від 25 приймач отримує кожен шостий кадр двічі
     /// (мікрозупинки; так само, як у NDI).
     static int fpsSetting() { return Prefs.i("liveFps", 30); }
@@ -970,9 +1003,74 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
     // MARK: HLS (Chromecast, Apple TV)
 
     /// Перелік шматків `/live.m3u8`; `null` — потік вимкнено або шматків ще немає.
-    static String hlsPlaylist() {
+    static String hlsPlaylist(String client) {
         LiveStream s = I;
-        return s == null || !s.running ? null : s.hls.playlist(10_000);
+        if (s == null || !s.running) return null;
+        s.hlsStart();
+        return s.hls.playlist(10_000, client);
+    }
+
+    /// Стартова швидкість для приймачів HLS (Chromecast): починаємо з обережної й підвищуємо, поки мережа тягне, — а не навпаки.
+    /// Інакше на слабкому Wi-Fi перші ж важкі шматки (1,5–4 Мбіт/с) забивають канал, приймач відстає й уже не наздоганяє.
+    private static final int START_KBPS = 700;
+    private volatile long hlsSeenAt;
+
+    private void hlsStart() {
+        long now = System.currentTimeMillis();
+        boolean fresh = now - hlsSeenAt > 30_000;
+        hlsSeenAt = now;
+        if (!fresh) return;
+        int cur = rateKbps == 0 ? kbps : rateKbps;
+        lagEwma = 0;
+        deliveredEwma = 0;
+        if (cur > START_KBPS) setRate(cur, START_KBPS, "старт для приймача HLS", false);
+    }
+
+    /// Вік шматка, мс (-1 — немає).
+    static long hlsAge(int seq) {
+        LiveStream s = I;
+        return s == null ? -1 : s.hls.age(seq);
+    }
+
+    /// Приймач `client` забрав шматок віком `ageMs`: відстає — зменшуємо швидкість кодера, наздогнав — повертаємо.
+    static void requested(long ageMs, String client) {
+        LiveStream s = I;
+        if (s == null || ageMs < 0) return;
+        s.hls.behind(client, ageMs);
+        s.lag(ageMs);
+    }
+
+    private double lagEwma;
+
+    private synchronized void lag(long ageMs) {
+        lagEwma = lagEwma == 0 ? ageMs : lagEwma * 0.5 + ageMs * 0.5;
+        long now = System.currentTimeMillis();
+        int cur = rateKbps == 0 ? kbps : rateKbps;
+        int want = cur;
+        if (lagEwma > Hls.BEHIND_MS && now - rateChangedAt > 4000) want = Math.max(MIN_KBPS, (int) (cur * 0.7));
+        else if (lagEwma < 5000 && cur < kbps && now - rateChangedAt > 8000 && (deliveredEwma == 0 || deliveredEwma > cur * 2.5))
+            want = Math.min(kbps, (int) (cur * 1.25));
+        if (want != cur) setRate(cur, want, "приймач відстає від ефіру на " + (int) (lagEwma / 1000) + " с");
+    }
+
+    /// Змінити швидкість кодера на льоту.
+    private void setRate(int cur, int want, String why) {
+        setRate(cur, want, why, want < cur);
+    }
+
+    /// `catchUp` — після зниження через відставання віддавати всім лише свіже (старт із низької швидкості цього не потребує).
+    private void setRate(int cur, int want, String why, boolean catchUp) {
+        if (!running || codec == null) return;
+        try {
+            Bundle b = new Bundle();
+            b.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, want * 1000);
+            codec.setParameters(b);
+            android.util.Log.i("SlovoAbr", "швидкість потоку " + cur + " → " + want + " кбіт/с (" + why + ")");
+            rateKbps = want;
+            rateChangedAt = System.currentTimeMillis();
+            if (catchUp) hls.catchUpFor(15_000);
+            changed();
+        } catch (Exception ignored) { }
     }
 
     /// Шматок `/hls/<номер>.ts`; `null` — немає.

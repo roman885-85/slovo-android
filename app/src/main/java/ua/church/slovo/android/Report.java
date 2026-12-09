@@ -36,8 +36,9 @@ final class Report {
             .append("; Wi-Fi-режим: ").append(Prefs.b("ndiWifi", false) ? "так" : "ні")
             .append("; ").append(Prefs.i("ndiW", 1280)).append(" ").append(Prefs.i("ndiFps", 25)).append(" к/с")
             .append(Ndi.problem.isEmpty() ? "" : "; проблема: " + Ndi.problem).append('\n');
+        b.append("Wi-Fi телефона: ").append(NetInfo.wifi(a).isEmpty() ? "немає" : NetInfo.wifi(a) + " (" + NetInfo.verdict(a) + ")").append('\n');
         LiveStream l = LiveStream.current();
-        b.append("Потік H.264: ").append(l == null ? "вимкнено" : l.width + "×" + l.height + " " + l.fps + " к/с, межа " + l.kbps + " кбіт/с, зараз "
+        b.append("Потік H.264: ").append(l == null ? "вимкнено" : l.width + "×" + l.height + " " + l.fps + " к/с, межа " + l.kbps + " кбіт/с, кодер зараз " + l.rateNow() + ", віддається "
             + l.kbpsNow() + "; кодер " + l.encoder() + "; затримка кодера (сер./найб.) " + l.encoderLag() + " мс; відеокарта чекала (кодер/NDI) " + Program.waits() + " мс; RTSP " + l.rtspClients()
             + ", SRT " + l.srtClients() + ", HTTP " + l.httpClients() + "; RTSP по UDP: " + (RtspServer.udpAllowed() ? "так" : "ні (лише TCP)")
             + (l.problems().isEmpty() ? "" : "; проблеми: " + l.problems()) + "; звук: " + l.soundState()).append('\n');

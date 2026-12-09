@@ -1,5 +1,39 @@
 # Зміни · Changelog
 
+## 1.0.10 — захист від слабкого Wi-Fi: швидкість потоку підлаштовується, Miracast — на видноті · weak-Wi-Fi protection
+
+**Українська**
+
+- **Потік на телевізор сам підлаштовується під мережу.** Починає з обережних 700 кбіт/с і плавно підвищує (×1,25 раз на 8 с),
+  поки приймач не відстає; відстав від ефіру більш як на 9 с або мережа віддає шматки ледве — швидкість кодера знижується
+  (до 250 кбіт/с) просто на льоту, без перезапуску показу. Раніше на слабкому Wi-Fi важкі шматки забивали канал, Chromecast
+  відставав і вже не наздоганяв — «статичні кадри з паузами».
+- **Приймач, що відстав, отримує лише свіже.** Замість 12 шматків (до 17 с накопиченого, які він не встигає качати) перелік
+  скорочується до останніх ~6 с — кадри, які він не встиг, пропускаємо, але він наздоганяє ефір.
+- **«Wi-Fi цього телефона»** на сторінці «Потік H.264» (сигнал у дБм, швидкість зв'язку, 2,4/5 ГГц) і підказка, коли сигнал
+  слабкий; ті самі цифри — у «Звіті про стан».
+- **Miracast — на самому верху «Бездротових екранів»** із поясненням: програма сама не бачить екрани Miracast (Android дозволяє
+  шукати їх лише власному вікну), тому кнопка відкриває системне вікно «Трансляція / Smart View» — вибрана там пара дає живу
+  плавну картинку напряму, без роутера.
+
+**English**
+
+- **The stream to the TV adapts to the network by itself.** It starts at a cautious 700 kbit/s and ramps up gently (×1.25 every
+  8 s) while the receiver keeps up; if it falls more than 9 s behind the live edge, or the network barely delivers segments,
+  the encoder rate drops on the fly (down to 250 kbit/s) without restarting the show. Before, on a weak Wi-Fi heavy segments
+  clogged the link and the Chromecast fell behind for good — “still frames with pauses”.
+- **A receiver that fell behind gets only fresh segments.** Instead of 12 segments (up to 17 s of backlog it cannot download)
+  the playlist shrinks to the last ~6 s — frames it missed are skipped, but it catches up with the live edge.
+- **“This phone's Wi-Fi”** on the “H.264 stream” page (signal in dBm, link speed, 2.4/5 GHz) and a hint when the signal is
+  weak; the same numbers are in the status report.
+- **Miracast is at the very top of “Wireless screens”** with an explanation: the app cannot see Miracast screens itself
+  (Android lets only its own window search for them), so the button opens the system “Cast / Smart View” window — a pair chosen
+  there gives a live smooth picture directly, without a router.
+
+Перевірено на емуляторі: Shaka Player через канал 600 кбіт/с — без зупинок після старту (до змін зупинки були 60 % часу);
+на справжньому телевізорі — не перевірено. · Checked on the emulator: Shaka Player over a 600 kbit/s link plays without stalls
+after start (before the change it stalled 60 % of the time); not checked on a real TV.
+
 ## 1.0.9 — безперервний потік на телевізор: Wi-Fi не засинає, без «застарілих» слайдів, 30 кадрів · a continuous stream to the TV
 
 **Українська**

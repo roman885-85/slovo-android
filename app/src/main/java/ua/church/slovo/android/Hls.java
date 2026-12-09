@@ -40,6 +40,7 @@ final class Hls {
         int seq;
         double seconds;
         byte[] data;
+        long readyAt;
     }
 
     private final ArrayDeque<Segment> done = new ArrayDeque<>();
@@ -102,14 +103,52 @@ final class Hls {
         s.seq = next++;
         s.seconds = (pts90 - currentStart) / 90_000.0;
         s.data = current.toByteArray();
+        s.readyAt = System.currentTimeMillis();
         current = null;
         done.addLast(s);
         while (done.size() > KEEP) done.removeFirst();
         notifyAll();
     }
 
+    /// Скільки секунд відео новіші за шматок `seq` (-1 — такого шматка немає): так видно, наскільки приймач відстав від ефіру.
+    /// Вік шматка тут не годиться — довгий шматок (2–4 с) сам по собі «старий».
+    synchronized long age(int seq) {
+        double newer = 0;
+        boolean found = false;
+        for (Segment s : done) {
+            if (s.seq == seq) found = true;
+            else if (found) newer += s.seconds;
+        }
+        return found ? (long) (newer * 1000) : -1;
+    }
+
+    /// Приймач `client` забрав шматок віком `ageMs`. Відстав більш як на 6 с — далі йому лише свіжі шматки (перелік коротший):
+    /// кадри, які він не встиг, пропускаємо, але він не годує хвіст старого й наздоганяє ефір. Раніше такий приймач (Chromecast
+    /// на слабкому Wi-Fi) качав накопичене по 12–15 с і ніколи не наздоганяв — «статичні кадри з паузами».
+    synchronized void behind(String client, long ageMs) {
+        lagAt.put(client, System.currentTimeMillis());
+        lagAge.put(client, ageMs);
+    }
+
+    private final java.util.HashMap<String, Long> lagAt = new java.util.HashMap<>(), lagAge = new java.util.HashMap<>();
+
+    private boolean slow(String client) {
+        if (System.currentTimeMillis() < forcedUntil) return true;
+        Long at = lagAt.get(client), age = lagAge.get(client);
+        return at != null && age != null && System.currentTimeMillis() - at < 20_000 && age > BEHIND_MS;
+    }
+
+    /// Відстає більш як на стільки мс від ефіру — це вже відставання, а не звичайний запас приймача (він сам тримає ~5 с).
+    static final long BEHIND_MS = 9000;
+
+    private volatile long forcedUntil;
+
+    /// Швидкість кодера щойно зменшили: у переліку ще лежать важкі шматки старої швидкості (до 17 с) — на ці секунди всім
+    /// віддаємо лише свіже, щоб приймач не качав хвіст по повільній мережі.
+    void catchUpFor(long ms) { forcedUntil = System.currentTimeMillis() + ms; }
+
     /// Перелік шматків (`/live.m3u8`); перший запит чекає, доки набереться запас. `null` — шматків немає.
-    synchronized String playlist(long waitMs) {
+    synchronized String playlist(long waitMs, String client) {
         freshen();
         askedAt = System.currentTimeMillis();
         long until = System.currentTimeMillis() + waitMs;
@@ -122,14 +161,21 @@ final class Hls {
         }
         if (done.isEmpty()) return null;
         Segment[] all = done.toArray(new Segment[0]);
+        boolean catchUp = slow(client);
         int from = Math.max(0, all.length - LIST);
+        if (catchUp) {
+            // Лише свіже: останні ~6 с (не менше двох шматків), решта списку — важкий хвіст, який приймач не встигне.
+            double acc = 0;
+            from = all.length;
+            while (from > 0 && (acc < 6 || all.length - from < 2)) acc += all[--from].seconds;
+        }
         for (int i = from; i < all.length; i++) targetSeen = Math.max(targetSeen, (int) Math.round(all[i].seconds));
         int target = targetSeen;
         double total = 0;
         for (int i = from; i < all.length; i++) total += all[i].seconds;
         StringBuilder b = new StringBuilder();
         // EXT-X-START — починати з запасом від краю; перелік іще коротший — з його початку.
-        b.append("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-START:TIME-OFFSET=-").append(String.format(Locale.ROOT, "%.1f", Math.min(START, total)))
+        b.append("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-START:TIME-OFFSET=-").append(String.format(Locale.ROOT, "%.1f", Math.min(catchUp ? 1.5 : START, total)))
             .append("\n#EXT-X-TARGETDURATION:").append(target)
             .append("\n#EXT-X-MEDIA-SEQUENCE:").append(all[from].seq).append('\n');
         for (int i = from; i < all.length; i++) {

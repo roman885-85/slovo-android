@@ -245,7 +245,7 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
                 LiveStream.serveHttp(out, client, "HEAD".equals(method), headers);
                 break;
             case "/live.m3u8": {
-                String list = LiveStream.hlsPlaylist();
+                String list = LiveStream.hlsPlaylist(client.getInetAddress().getHostAddress());
                 if (list == null) send(out, "503 Service Unavailable", "text/plain; charset=utf-8", W.t("Потік зали ще не готовий").getBytes(StandardCharsets.UTF_8));
                 else send(out, "200 OK", "application/vnd.apple.mpegurl", list.getBytes(StandardCharsets.UTF_8));
                 break;
@@ -284,11 +284,25 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
             default:
                 if (path.startsWith("/hls/") && path.endsWith(".ts")) {
                     byte[] seg = null;
+                    long age = -1;
                     try {
-                        seg = LiveStream.hlsSegment(Integer.parseInt(path.substring(5, path.length() - 3)));
+                        int seq = Integer.parseInt(path.substring(5, path.length() - 3));
+                        age = LiveStream.hlsAge(seq);
+                        seg = LiveStream.hlsSegment(seq);
                     } catch (NumberFormatException ignored) { }
                     if (seg != null) {
+                        long t0 = System.currentTimeMillis();
                         send(out, "200 OK", "video/mp2t", seg);
+                        // Скільки мережа віддавала шматок: чекаємо, доки приймач закриє з'єднання (прочитав усе) — з цього
+                        // кодер зменшує швидкість, коли Wi-Fi слабкий, замість зупинок у приймача.
+                        try {
+                            out.flush();
+                            client.shutdownOutput();
+                            client.setSoTimeout(5000);
+                            client.getInputStream().read();
+                        } catch (Exception ignored) { }
+                        LiveStream.delivered(seg.length, System.currentTimeMillis() - t0);
+                        LiveStream.requested(age, client.getInetAddress().getHostAddress());
                         break;
                     }
                 }

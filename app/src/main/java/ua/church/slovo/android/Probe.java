@@ -636,7 +636,7 @@ final class Probe {
         o.put("license", Prefs.i("licenseAccepted", 0));
         LiveStream live = LiveStream.current();
         o.put("live", live == null ? JSONObject.NULL : new JSONObject().put("on", LiveStream.on()).put("size", live.width + "x" + live.height)
-            .put("fps", live.fps).put("kbpsCap", live.kbps).put("kbpsNow", live.kbpsNow()).put("frames", live.frames())
+            .put("fps", live.fps).put("kbpsCap", live.kbps).put("rateNow", live.rateNow()).put("kbpsNow", live.kbpsNow()).put("frames", live.frames())
             .put("rtsp", live.rtspClients()).put("srt", live.srtClients()).put("http", live.httpClients())
             .put("encoder", live.encoder()).put("problems", live.problems()).put("sound", live.soundState()).put("aac", live.audioFrames()).put("srtStats", live.srtStats()).put("srtLib", Srt.version())
             .put("hls", live.hlsWatched()).put("forReceivers", LiveStream.forReceivers).put("rtmp", live.rtmpState()).put("udp", live.udpState()).put("lagMs", live.encoderLag()).put("glWaitMs", Program.waits()));
