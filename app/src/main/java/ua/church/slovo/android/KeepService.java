@@ -80,7 +80,14 @@ public final class KeepService extends Service {
             stopSelf();
         }
         if (projection) SoundTap.begin(this);
+        Awake.start(this);
         return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        Awake.stop();
+        super.onDestroy();
     }
 
     @Override

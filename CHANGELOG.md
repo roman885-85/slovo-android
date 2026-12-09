@@ -1,5 +1,51 @@
 # Зміни · Changelog
 
+## 1.0.9 — безперервний потік на телевізор: Wi-Fi не засинає, без «застарілих» слайдів, 30 кадрів · a continuous stream to the TV
+
+**Українська**
+
+- **Телевізор більше не показує «збережений» слайд із таймером і не висить по пів хвилини.** Якщо приймач (Chromecast,
+  AirPlay) підключали після простою понад 30 с, йому віддавали стару нарізку потоку, а в переліку був «шматок» на десятки
+  секунд (у ньому — частка секунди відео): плеєр чекав ці секунди. Тепер після простою нарізка починається з чистого,
+  тривалість-ціль не стрибає.
+- **Wi-Fi і процесор не засинають, поки хтось дивиться зал** (Chromecast, AirPlay, NDI, RTSP, сторінка зали): раніше
+  Android присипляв радіо Wi-Fi, і відповіді телефона запізнювались на 0,2–2 с — «пара кадрів на секунду», відмови
+  з'єднання. Замки діють лише поки є глядачі.
+- **Потік H.264 — 30 кадрів на секунду й швидкість від розміру кадру** (типово 4000 кбіт/с для 1080p, 2500 для 720p;
+  було 25 к/с і 1000 кбіт/с на будь-якому розмірі — на 1080p картинка розпливалась, текст двоївся, ролики 30 к/с
+  підсмикувались). Слайди, як і раніше, майже нічого не важать; обране вручну не змінюється.
+- **Chromecast і AirPlay підключаються з трьох спроб** (пауза 2 с) — телевізор на слабкому чи перевантаженому Wi-Fi не завжди
+  відповідає з першого разу. Кожна спроба видна в «Журналі приймачів».
+- **Зрозуміле повідомлення замість технічного тексту:** «телефон не дістає до <адреса>. Перевірте: обидва в одній мережі Wi-Fi,
+  на роутері вимкнено «ізоляцію клієнтів», приймач не надто далеко від роутера».
+- **Той самий телевізор не дублюється в переліку:** з'єднувалися записи за адресою й портом (id телевізора міняється після
+  оновлення чи скидання), а запис без id з тією ж назвою й моделлю, що знайдений на новій адресі (роутер видав іншу, телевізор
+  переїхав з Wi-Fi на кабель), — той самий пристрій: адреса оновлюється, старий рядок зникає.
+
+Перевірено на емуляторі Android і імітаторі Chromecast; на справжньому телевізорі — перевіряється після встановлення.
+
+**English**
+
+- **The TV no longer shows a “saved” slide with a timer or hangs for half a minute.** When a receiver (Chromecast,
+  AirPlay) was connected after more than 30 s of idleness, it was given the old segments, and the playlist had one “segment”
+  of tens of seconds (with a fraction of a second of video): the player waited for those seconds. Now segmenting starts
+  clean after idleness and the target duration does not jump.
+- **Wi-Fi and CPU stay awake while someone watches the hall** (Chromecast, AirPlay, NDI, RTSP, the hall page): Android used to
+  put the Wi-Fi radio to sleep, and the phone answered 0.2–2 s late — “a couple of frames a second”, refused connections.
+  The locks are held only while there are viewers.
+- **H.264 stream: 30 frames per second and a rate that depends on the frame size** (by default 4000 kbit/s for 1080p,
+  2500 for 720p; it used to be 25 fps and 1000 kbit/s at any size — at 1080p the picture smeared, text doubled, 30 fps
+  videos stuttered). Slides still cost almost nothing; anything chosen by hand is unchanged.
+- **Chromecast and AirPlay connect in up to three attempts** (2 s apart) — a TV on a weak or busy Wi-Fi does not always answer
+  the first time. Each attempt is visible in the receivers log.
+- **A clear message instead of technical text:** “the phone cannot reach <address>. Check: both on the same Wi-Fi network,
+  “client isolation” is off on the router, the receiver is not too far from the router”.
+- **The same TV is no longer listed twice:** entries with the same address and port are merged (a TV’s id changes after an
+  update or reset), and an entry without an id with the same name and model as one found at a new address (the router gave
+  another one, the TV moved from Wi-Fi to a cable) is the same device: the address is updated, the old row disappears.
+
+Tested on the Android emulator and a Chromecast imitator; to be verified on a real TV after installation.
+
 ## 1.0.8 — Chromecast: картинка не зникає · Chromecast: the picture no longer disappears
 
 **Українська**

@@ -471,12 +471,26 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         for (Device known : devices) {
             if (!known.kind.equals(f.kind)) continue;
             boolean same = !f.uid.isEmpty() && f.uid.equalsIgnoreCase(known.uid)
-                || f.kind.equals(DLNA) && !f.control.isEmpty() && f.control.equals(known.control)
-                || known.host.equals(f.host) && (known.port == f.port || known.port <= 0 || f.port <= 0) && (known.uid.isEmpty() || f.uid.isEmpty());
+                || f.kind.equals(DLNA) && !f.control.isEmpty() && f.control.equals(known.control);
             if (same) {
                 d = known;
                 break;
             }
+        }
+        // Chromecast і AirPlay: одна адреса й порт — той самий пристрій. «id» телевізора міняється (оновлення, скидання),
+        // і в пам'яті лишався запис зі старим — у переліку той самий «Підвал» стояв двічі. DLNA на одній адресі буває кілька.
+        for (int i = 0; d == null && i < devices.size(); i++) {
+            Device known = devices.get(i);
+            if (known.kind.equals(f.kind) && known.host.equals(f.host) && (known.port == f.port || known.port <= 0 || f.port <= 0)
+                && (!f.kind.equals(DLNA) || known.uid.isEmpty() || f.uid.isEmpty())) d = known;
+        }
+        // Запис без «id» (додано за адресою, старий випуск) і той самий телевізор з іншою адресою (роутер видав нову, кабель
+        // замість Wi-Fi) — той самий пристрій: назва й модель збігаються. Інакше старий лишався в переліку й пробував
+        // підключитись на мертву адресу.
+        for (int i = 0; d == null && i < devices.size() && f.kind.equals(CAST) && !f.uid.isEmpty() && !f.name.isEmpty(); i++) {
+            Device known = devices.get(i);
+            if (known.kind.equals(CAST) && known.uid.isEmpty() && known.session == null
+                && known.name.equals(f.name) && known.model.equals(f.model)) d = known;
         }
         boolean fresh = d == null;
         if (fresh) {
@@ -498,10 +512,29 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         boolean wasAway = d.seen == 0;
         d.seen = System.currentTimeMillis();
         d.id = d.kind + "|" + (!d.uid.isEmpty() ? d.uid.toLowerCase(Locale.ROOT) : d.kind.equals(DLNA) ? d.control : d.host + ":" + d.port);
+        if (!d.kind.equals(DLNA)) dropTwins(d);
         if (d.remembered && wasAway) save();
         if (fresh || wasAway) changed();
         reconnect(d);
         return d;
+    }
+
+    /// Інші записи з тією ж адресою й портом, на яких не показуємо, — застарілі копії цього приймача.
+    private static void dropTwins(Device keep) {
+        boolean removed = false;
+        for (Device other : new ArrayList<>(devices)) {
+            if (other == keep || !other.kind.equals(keep.kind) || other.session != null
+                || !other.host.equals(keep.host) || other.port != keep.port) continue;
+            keep.remembered |= other.remembered;
+            keep.on |= other.on;
+            keep.manual |= other.manual;
+            devices.remove(other);
+            removed = true;
+        }
+        if (removed) {
+            save();
+            changed();
+        }
     }
 
     /// Знайомий приймач знову в мережі — показувати на ньому, як минулого разу.
@@ -823,6 +856,25 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         });
     }
 
+    /// З'єднання з приймачем (Chromecast, AirPlay): три спроби — телевізор на слабкому чи перевантаженому Wi-Fi не завжди
+    /// відповідає з першого разу («No route to host»); не вийшло — зрозуміле повідомлення замість тексту Java.
+    private static Socket connectLan(Device d, int port) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            Socket s = new Socket();
+            try {
+                s.connect(new InetSocketAddress(d.host, port), 7000);
+                return s;
+            } catch (java.io.IOException e) {
+                try { s.close(); } catch (Exception ignored) { }
+                note(d, "спроба " + attempt + ": " + e);
+                if (attempt >= 3) {
+                    throw new Exception(W.f("телефон не дістає до %s. Перевірте: обидва в одній мережі Wi-Fi, на роутері вимкнено «ізоляцію клієнтів», приймач не надто далеко від роутера", d.host));
+                }
+                Thread.sleep(2000);
+            }
+        }
+    }
+
     private static String brief(Exception e) {
         String m = e.getMessage();
         return m == null || m.isEmpty() ? e.getClass().getSimpleName() : m;
@@ -1078,8 +1130,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
             // Chromecast підписує сертифікат сам — перевіряти його нічим; мережа локальна.
             tls.init(null, new TrustManager[] {Discovery.trustAll()}, new SecureRandom());
             int port = device.port > 0 ? device.port : 8009;
-            Socket plain = new Socket();
-            plain.connect(new InetSocketAddress(device.host, port), 6000);
+            Socket plain = connectLan(device, port);
             socket = (SSLSocket) tls.getSocketFactory().createSocket(plain, device.host, port, true);
             socket.startHandshake();
             out = socket.getOutputStream();
@@ -1590,8 +1641,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
 
         @Override
         public void open() throws Exception {
-            socket = new Socket();
-            socket.connect(new InetSocketAddress(device.host, device.port > 0 ? device.port : 7000), 6000);
+            socket = connectLan(device, device.port > 0 ? device.port : 7000);
             socket.setSoTimeout(10000);
         }
 

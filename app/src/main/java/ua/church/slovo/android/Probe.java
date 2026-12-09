@@ -331,6 +331,19 @@ final class Probe {
                     wait = 9000;
                     break;
                 }
+                case "found": {
+                    // found:Chromecast|назва|модель|id|адреса|порт — удати, що пошук знайшов приймач (для стенда).
+                    String[] v = arg.split("\\|", -1);
+                    Discovery.Found f = new Discovery.Found();
+                    f.kind = v[0];
+                    f.name = v[1];
+                    f.model = v[2];
+                    f.uid = v[3];
+                    f.host = v[4];
+                    f.port = Integer.parseInt(v[5]);
+                    Outputs.merge(f, false);
+                    break;
+                }
                 case "disconnect":
                     for (Outputs.Device d : new java.util.ArrayList<>(Outputs.devices)) if (d.session != null) Outputs.toggle(d);
                     break;
@@ -635,6 +648,7 @@ final class Probe {
         Media m = Media.I;
         o.put("media", new JSONObject().put("title", m.title).put("playing", m.playing()).put("pos", m.position())
             .put("dur", m.duration()).put("youtube", m.youtube).put("ytStream", m.ytStream).put("ytVia", m.ytVia).put("ytState", m.youtubeState()).put("error", m.error).put("video", m.videoW + "x" + m.videoH));
+        o.put("awake", Awake.state() + " · " + Awake.why());
         o.put("ytdlp", new JSONObject().put("ready", YtDlp.ready()).put("supported", YtDlp.supported())
             .put("version", YtDlp.toolVersion()).put("python", YtDlp.pythonReady()).put("busy", YtDlp.busy).put("status", YtDlp.status()));
         return o;

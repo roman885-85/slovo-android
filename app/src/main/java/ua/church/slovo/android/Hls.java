@@ -48,12 +48,28 @@ final class Hls {
     /// Номери ростуть і між перезапусками потоку — приймач не плутається.
     private int next = (int) (System.currentTimeMillis() / 1000 % 1_000_000);
     private volatile long askedAt;
+    /// Тривалість-ціль — лише зростає за сеанс (RFC: не міняється між оновленнями переліку).
+    private int targetSeen = TARGET;
 
     /// Чи хтось зараз дивиться HLS.
     boolean wanted() { return System.currentTimeMillis() - askedAt < 30_000; }
 
     /// Почати нарізати заздалегідь — приймач от-от попросить (його підключають).
-    void warm() { askedAt = System.currentTimeMillis(); }
+    synchronized void warm() {
+        freshen();
+        askedAt = System.currentTimeMillis();
+    }
+
+    /// Нарізка стояла без глядачів (понад 30 с) — те, що лежить, застаріле: до 17 с старої картинки, а відкритий шматок
+    /// «тягнувся» б від давнього початку до першого нового ключового кадру (у переліку — шматок на десятки секунд, у ньому
+    /// пів секунди відео). Приймач, якого підключали по тому, грав «збережений слайд із таймером» і висів по пів хвилини.
+    /// Тому на першому ж запиті після простою — з чистого.
+    private void freshen() {
+        if (System.currentTimeMillis() - askedAt < 30_000) return;
+        done.clear();
+        current = null;
+        targetSeen = TARGET;
+    }
 
     synchronized int ready() { return done.size(); }
 
@@ -65,6 +81,8 @@ final class Hls {
     }
 
     synchronized void video(byte[] packets, long pts90, boolean keyframe) {
+        // Відкритий шматок старший за 8 с — нарізка стояла (кадрів не було): не випускати «шматок на десятки секунд».
+        if (current != null && pts90 - currentStart > 720_000) current = null;
         if (keyframe && current != null && pts90 - currentStart >= MIN) close(pts90);
         if (current == null) {
             if (!keyframe) return;   // шматок починається лише з ключового кадру
@@ -92,6 +110,7 @@ final class Hls {
 
     /// Перелік шматків (`/live.m3u8`); перший запит чекає, доки набереться запас. `null` — шматків немає.
     synchronized String playlist(long waitMs) {
+        freshen();
         askedAt = System.currentTimeMillis();
         long until = System.currentTimeMillis() + waitMs;
         while (seconds() < WARM_SECONDS && System.currentTimeMillis() < until) {
@@ -104,8 +123,8 @@ final class Hls {
         if (done.isEmpty()) return null;
         Segment[] all = done.toArray(new Segment[0]);
         int from = Math.max(0, all.length - LIST);
-        int target = TARGET;
-        for (int i = from; i < all.length; i++) target = Math.max(target, (int) Math.round(all[i].seconds));
+        for (int i = from; i < all.length; i++) targetSeen = Math.max(targetSeen, (int) Math.round(all[i].seconds));
+        int target = targetSeen;
         double total = 0;
         for (int i = from; i < all.length; i++) total += all[i].seconds;
         StringBuilder b = new StringBuilder();

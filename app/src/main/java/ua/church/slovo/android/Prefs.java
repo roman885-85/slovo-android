@@ -17,6 +17,7 @@ final class Prefs {
         if (p == null) p = context.getApplicationContext().getSharedPreferences("slovo", Context.MODE_PRIVATE);
     }
 
+    static boolean has(String key) { return p.contains(key); }
     static String s(String key, String fallback) { return p.getString(key, fallback); }
     static int i(String key, int fallback) { return p.getInt(key, fallback); }
     static boolean b(String key, boolean fallback) { return p.getBoolean(key, fallback); }

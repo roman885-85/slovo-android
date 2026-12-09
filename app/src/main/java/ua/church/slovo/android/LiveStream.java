@@ -159,6 +159,19 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
 
     static boolean on() { return I != null && I.running; }
 
+    /// Кадрів на секунду потоку: типово 30 — ролики йдуть 30 (чи 60) к/с, а від 25 приймач отримує кожен шостий кадр двічі
+    /// (мікрозупинки; так само, як у NDI).
+    static int fpsSetting() { return Prefs.i("liveFps", 30); }
+
+    /// Найбільша швидкість потоку, кбіт/с. Не вибрана вручну — від розміру кадру: раніше завжди 1000, і на 1080p картинка
+    /// розпливалась, а текст двоївся (1000 кбіт/с на 1920×1080 — 0,02 біта на піксель). Слайди й так майже нічого не важать
+    /// (нерухомий кадр кодер повторює крихітними кадрами), межа сягається лише на відео й ефектах.
+    static int kbpsSetting() {
+        if (Prefs.has("liveKbps")) return Prefs.i("liveKbps", 4000);
+        int w = Prefs.i("liveW", 1280);
+        return w >= 1900 ? 4000 : w >= 1200 ? 2500 : w >= 900 ? 1500 : 800;
+    }
+
     /// Чи потрібен потік: сам потік H.264, приймачі «Потоком зали», ефір RTMP чи MPEG-TS по UDP.
     static boolean wanted() {
         return Prefs.b("live", false) || forReceivers || Prefs.b("rtmpOn", false) || Prefs.b("udpOn", false);
@@ -174,7 +187,7 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
     private static void applyNow(Context context) {
         boolean want = wanted();
         if (want && I == null) {
-            LiveStream s = new LiveStream(Prefs.i("liveW", 1280), Prefs.i("liveFps", 25), Prefs.i("liveKbps", 1000),
+            LiveStream s = new LiveStream(Prefs.i("liveW", 1280), fpsSetting(), kbpsSetting(),
                 Prefs.i("liveGop", 2), Prefs.b("liveBaseline", false), Prefs.b("liveSound", true));
             I = s;
             s.start(context);

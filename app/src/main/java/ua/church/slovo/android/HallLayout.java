@@ -327,7 +327,7 @@ final class HallLayout extends FrameLayout implements Stage.Listener, Stage.Focu
             if (mirrorFrame != null) mirrorFrame.recycle();
             mirrorFrame = frame;
         }
-        postDelayed(mirrorTick, stream ? 1000 / Math.max(5, Prefs.i("liveFps", 25)) : 100);
+        postDelayed(mirrorTick, stream ? 1000 / Math.max(5, LiveStream.fpsSetting()) : 100);
     }
 
     private void dropMedia() {

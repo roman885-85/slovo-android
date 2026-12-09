@@ -469,7 +469,7 @@ final class OutputsPanel extends Panel {
 
         f.heading(W.t("Якість ефіру"));
         f.row(R.drawable.ic_fullscreen, W.t("Розмір кадру"), () -> Prefs.i("liveW", 1280) + "×" + Prefs.i("liveW", 1280) * 9 / 16, () -> pickLiveSize());
-        f.row(R.drawable.ic_download, W.t("Найбільша швидкість потоку"), () -> W.f("%d кбіт/с", Prefs.i("liveKbps", 1000)), this::pickKbps);
+        f.row(R.drawable.ic_download, W.t("Найбільша швидкість потоку"), () -> W.f("%d кбіт/с", LiveStream.kbpsSetting()), this::pickKbps);
         f.note(W.t("YouTube радить для 720p 1500–4000 кбіт/с, для 1080p — 3000–6000. Швидкість має бути меншою за вихідний інтернет церкви хоча б удвічі. На слайдах потік сам менший — нерухомий кадр важить мало. Ключовий кадр — раз на 2 с (так вимагають YouTube і Facebook)."));
         noBg(f, Keying.LIVE, W.t("Без фону"), false);
         if (Keying.on(Keying.LIVE)) f.note(W.t("Це те саме «Без фону», що й у потоку H.264 (RTSP, SRT, HLS, MPEG-TS) та приймачів «Потоком зали»: кодер на всіх один.") + "\n\n" + keyNote());
@@ -539,7 +539,7 @@ final class OutputsPanel extends Panel {
                 fill();
             });
         });
-        f.row(R.drawable.ic_download, W.t("Найбільша швидкість потоку"), () -> W.f("%d кбіт/с", Prefs.i("liveKbps", 1000)), () -> {
+        f.row(R.drawable.ic_download, W.t("Найбільша швидкість потоку"), () -> W.f("%d кбіт/с", LiveStream.kbpsSetting()), () -> {
             String[] names = {"300", "500", "800", "1000", "1500", "2500", "4000", "6000"};
             Ui.pick(a, W.t("Найбільша швидкість потоку, кбіт/с"), names, -1, i -> {
                 Prefs.put("liveKbps", Integer.parseInt(names[i]));
@@ -547,7 +547,7 @@ final class OutputsPanel extends Panel {
                 fill();
             });
         });
-        f.row(R.drawable.ic_timer, W.t("Кадрів на секунду"), () -> String.valueOf(Prefs.i("liveFps", 25)), () -> {
+        f.row(R.drawable.ic_timer, W.t("Кадрів на секунду"), () -> String.valueOf(LiveStream.fpsSetting()), () -> {
             String[] names = {"10", "15", "25", "30"};
             Ui.pick(a, W.t("Кадрів на секунду"), names, -1, i -> {
                 Prefs.put("liveFps", Integer.parseInt(names[i]));
