@@ -98,6 +98,8 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
     /// MPEG-TS по UDP: IPTV-приставки, VLC, апаратні декодери (одна адреса чи група).
     private Udp udp;
     private final CopyOnWriteArrayList<HttpClient> http = new CopyOnWriteArrayList<>();
+    /// Сторінки `/tv` (Chromecast через DashCast), що беруть кадри по WebSocket.
+    private final CopyOnWriteArrayList<WsClient> ws = new CopyOnWriteArrayList<>();
     /// Шматки для Chromecast і Apple TV.
     private final Hls hls = new Hls();
     private long lastPts = -1, lastKeyRequest, lastKeyUs;
@@ -492,6 +494,8 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
         if (udp != null) udp.close();
         for (HttpClient c : http) c.close();
         http.clear();
+        for (WsClient c : ws) c.close();
+        ws.clear();
     }
 
     // MARK: Кодер → протоколи
@@ -575,12 +579,17 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
             kbpsNow = (int) (rateBytes * 8 / Math.max(1, now - rateAt));
             rateBytes = 0;
             rateAt = now;
+            wsRecover(now);
             changed();
         }
         rtsp.video(unit, pts90, keyframe, originWallMs + (ptsUs - originUs) / 1000);
         Trace.step(5, "вийшло з кодера" + (keyframe ? " (ключовий)" : ""));
         Rtmp r = rtmp;
         if (r != null) r.video(unit, ptsUs, keyframe);
+        if (!ws.isEmpty()) {
+            byte[] frame = wsFrame(unit, ptsUs, keyframe);
+            for (WsClient c : ws) c.send(frame, keyframe);
+        }
         boolean hlsWanted = hls.wanted();
         boolean tsWanted = srt.clients() > 0 || !http.isEmpty() || hlsWanted || udp != null;
         if (!tsWanted) return;
@@ -842,7 +851,199 @@ final class LiveStream implements RtspServer.Host, Rtmp.Host {
         return out;
     }
 
-    int receivers() { return rtspClients() + srtClients() + httpClients(); }
+    int receivers() { return rtspClients() + srtClients() + httpClients() + wsClients(); }
+
+    int wsClients() { return ws.size(); }
+
+    // MARK: Живий потік для телевізора (WebSocket, H.264 кадрами)
+
+    /// Сторінка `/tv` (Chromecast через DashCast) бере кадри H.264 по WebSocket і грає їх через MSE (jMuxer): затримка на
+    /// телевізорі ~0,2 с — так виводять живе відео на Chromecast go2rtc і WebRTC для Home Assistant. Стандартний приймач
+    /// Chromecast грає лише HLS із запасом у секунди, наздогнати ефір він не вміє.
+    static void serveWs(Socket socket, String key, OutputStream out) throws Exception {
+        if (key == null || key.isEmpty()) return;
+        String accept = android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-1")
+            .digest((key.trim() + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)), android.util.Base64.NO_WRAP);
+        out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept
+            + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+        // Сторінка могла відкритись раніше, ніж запустився потік (чи відкрита в браузері без приймача): вмикаємо й чекаємо до 10 с.
+        Outputs.wantStream();
+        long until = System.currentTimeMillis() + 10_000;
+        while ((I == null || !I.running) && System.currentTimeMillis() < until) Thread.sleep(200);
+        LiveStream s = I;
+        if (s == null || !s.running) return;
+        socket.setSoTimeout(0);
+        socket.setTcpNoDelay(true);
+        // Малий буфер відправлення: на слабкому Wi-Fi кадри чекають у нашій черзі (звідки їх можна скинути), а не в
+        // системному буфері на сотні КБ, де вони стали б секундами затримки.
+        socket.setSendBufferSize(32 * 1024);
+        java.net.InetAddress from = socket.getInetAddress();
+        WsClient c = new WsClient(out, from == null ? "?" : from.getHostAddress());
+        java.io.InputStream in = socket.getInputStream();
+        Thread reader = new Thread(() -> {
+            try {
+                byte[] b = new byte[512];
+                while (in.read(b) >= 0) { /* сторінка нічого не шле; кінець — закрила */ }
+            } catch (Exception ignored) { }
+            c.close();
+        }, "slovo-ws-read");
+        reader.setDaemon(true);
+        reader.start();
+        s.ws.add(c);
+        s.requestKeyFrame();
+        changed();
+        try {
+            c.write();
+        } finally {
+            s.ws.remove(c);
+            changed();
+            Outputs.streamIfNeeded();
+        }
+    }
+
+    /// Кадр для сторінки: заголовок WebSocket, 8 байт мітки кадру (мс), 8 байт часу телефона (мс), кадр Annex-B.
+    /// Ключовий кадр без SPS/PPS доповнюємо ними — сторінка може під'єднатися з будь-якого ключового кадру.
+    private byte[] wsFrame(byte[] unit, long ptsUs, boolean keyframe) {
+        byte[] body = unit;
+        if (keyframe && sps != null && pps != null) {
+            boolean has = false;
+            for (int[] n : TsMuxer.nals(unit)) if (n[1] > 0 && (unit[n[0]] & 0x1F) == 7) has = true;
+            if (!has) {
+                body = new byte[8 + sps.length + pps.length + unit.length];
+                int at = 0;
+                for (byte[] part : new byte[][] {sps, pps}) {
+                    body[at + 3] = 1;
+                    at += 4;
+                    System.arraycopy(part, 0, body, at, part.length);
+                    at += part.length;
+                }
+                System.arraycopy(unit, 0, body, at, unit.length);
+            }
+        }
+        int n = 16 + body.length;
+        int head = n < 126 ? 2 : n < 65536 ? 4 : 10;
+        byte[] f = new byte[head + n];
+        f[0] = (byte) 0x82;
+        if (n < 126) f[1] = (byte) n;
+        else if (n < 65536) {
+            f[1] = 126;
+            f[2] = (byte) (n >> 8);
+            f[3] = (byte) n;
+        } else {
+            f[1] = 127;
+            for (int i = 0; i < 8; i++) f[2 + i] = (byte) ((long) n >> (56 - 8 * i));
+        }
+        java.nio.ByteBuffer.wrap(f, head, 16).putDouble(ptsUs / 1000.0).putDouble(originWallMs + (ptsUs - originUs) / 1000.0);
+        System.arraycopy(body, 0, f, head + 16, body.length);
+        return f;
+    }
+
+    private volatile long wsDropAt, wsRaiseAt;
+    /// Скільки рівної роботи чекати, перш ніж підняти швидкість: після скидання одразу за підняттям — удвічі довше (до хвилини).
+    private volatile long wsHoldMs = 10_000;
+
+    /// Сторінка не встигає (слабкий Wi-Fi): кадри скинуто до наступного ключового — знижуємо швидкість кодера до тієї,
+    /// яку мережа справді пропускає (`linkKbps`, з запасом), щонайменше на третину.
+    private synchronized void wsPressure(int linkKbps) {
+        long now = System.currentTimeMillis();
+        wsDropAt = now;
+        if (now - wsRaiseAt < 20_000) wsHoldMs = Math.min(60_000, wsHoldMs * 2);
+        int cur = rateKbps == 0 ? kbps : rateKbps;
+        if (now - rateChangedAt < 3000 || cur <= MIN_KBPS) return;
+        int want = (int) (cur * 0.7);
+        if (linkKbps > 0) want = Math.min(want, (int) (linkKbps * 0.75));
+        setRate(cur, Math.max(MIN_KBPS, want), "телевізор не встигає брати живий потік, мережа пропускає ≈ " + linkKbps, false);
+    }
+
+    /// Живий потік іде без скидань — повертаємо швидкість (×1,25 раз на 8 с) до вибраної межі.
+    private void wsRecover(long now) {
+        if (ws.isEmpty() || rateKbps == 0 || rateKbps >= kbps) return;
+        if (now - wsDropAt > 120_000) wsHoldMs = 10_000;
+        if (now - wsDropAt < wsHoldMs || now - rateChangedAt < 8000 || now - hlsSeenAt < 30_000) return;
+        wsRaiseAt = now;
+        setRate(rateKbps, Math.min(kbps, (int) (rateKbps * 1.25)), "живий потік іде рівно", false);
+    }
+
+    private static final class WsClient {
+        /// Найстаріший кадр у черзі старший за це — мережа не встигає: скидаємо чергу й чекаємо ключового кадру
+        /// (затримка не накопичується; картинка на мить застигає замість відставати секундами).
+        private static final long MAX_LAG_MS = 400;
+        private final OutputStream out;
+        final String peer;
+        private final java.util.ArrayDeque<byte[]> queue = new java.util.ArrayDeque<>();
+        private final java.util.ArrayDeque<Long> times = new java.util.ArrayDeque<>();
+        private int queued;
+        private volatile boolean open = true, needsKey = true;
+        /// Скільки мережа справді віддає (кбіт/с за останню секунду запису).
+        private volatile int linkKbps;
+
+        WsClient(OutputStream out, String peer) {
+            this.out = out;
+            this.peer = peer;
+        }
+
+        void send(byte[] frame, boolean keyframe) {
+            LiveStream s = I;
+            long now = System.currentTimeMillis();
+            boolean dropped = false;
+            synchronized (queue) {
+                if (needsKey && !keyframe) return;
+                Long oldest = times.peekFirst();
+                if (oldest != null && now - oldest > MAX_LAG_MS || queued > 4 * 1024 * 1024) {
+                    queue.clear();
+                    times.clear();
+                    queued = 0;
+                    dropped = true;
+                    if (!keyframe) {
+                        needsKey = true;
+                        if (s != null) s.requestKeyFrame();
+                    }
+                }
+                if (!needsKey || keyframe) {
+                    needsKey = false;
+                    queue.add(frame);
+                    times.add(now);
+                    queued += frame.length;
+                    queue.notifyAll();
+                }
+            }
+            if (dropped && s != null) s.wsPressure(linkKbps);
+        }
+
+        void write() throws Exception {
+            long windowAt = System.currentTimeMillis(), windowBytes = 0;
+            // Стенд (`prefi:wsThrottleKbps=…`): удавати слабкий Wi-Fi — віддавати не швидше за стільки кбіт/с.
+            int throttle = Prefs.i("wsThrottleKbps", 0);
+            while (open) {
+                byte[] f;
+                synchronized (queue) {
+                    if (queue.isEmpty()) queue.wait(1000);
+                    if (!open) break;
+                    f = queue.pollFirst();
+                    if (f == null) continue;
+                    times.pollFirst();
+                    queued -= f.length;
+                }
+                // Кадр за кадром: поки кадр пишеться, решта лишається в черзі — і видно, наскільки мережа відстає.
+                out.write(f);
+                out.flush();
+                if (throttle > 0) Thread.sleep(Math.max(1, f.length * 8L / throttle));
+                windowBytes += f.length;
+                long now = System.currentTimeMillis();
+                if (now - windowAt >= 1000) {
+                    linkKbps = (int) (windowBytes * 8 / (now - windowAt));
+                    windowAt = now;
+                    windowBytes = 0;
+                }
+            }
+        }
+
+        void close() {
+            open = false;
+            synchronized (queue) { queue.notifyAll(); }
+        }
+    }
 
     int kbpsNow() { return kbpsNow; }
 

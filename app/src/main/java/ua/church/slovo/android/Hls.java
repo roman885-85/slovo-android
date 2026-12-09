@@ -32,9 +32,9 @@ final class Hls {
     /// Тривалість-ціль — незмінна (RFC: не міняється між оновленнями); шматки до 2,4 с округлюються в неї.
     private static final int TARGET = 2;
     /// Звідки починати приймачу — за стільки секунд до краю ефіру (запас на нерівну мережу).
-    private static final double START = 5.0;
+    private static final double START = 3.0;
     /// Перелік віддаємо, коли набралось стільки секунд (чи скінчилось чекання).
-    private static final double WARM_SECONDS = 5.5;
+    private static final double WARM_SECONDS = 3.5;
 
     private static final class Segment {
         int seq;

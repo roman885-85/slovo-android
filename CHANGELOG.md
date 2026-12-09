@@ -1,5 +1,62 @@
 # Зміни · Changelog
 
+## 1.0.11 — живий потік на телевізорах (Chromecast, DLNA, AirPlay): 0,2 с замість 15 · live stream to TVs: 0.2 s instead of 15
+
+**Українська**
+
+- **Chromecast показує зал наживо — ≈0,2 с.** Стандартний приймач Chromecast грає лише HLS і тримає запас у секунди (на
+  телевізорі виходило до 15 с). Тепер телевізор відкриває сторінку «Слова» через відкритий приймач DashCast і грає кадри
+  H.264 одразу, як вони виходять із кодера (WebSocket → MSE через jMuxer; так виводять живе відео на Chromecast go2rtc і
+  WebRTC для Home Assistant). На справжньому телевізорі з Chromecast: 0,21 с, 30 кадрів/с, плавно. Звуку в живому потоці
+  немає — звук із колонок зали.
+- **Слабкий Wi-Fi не накопичує затримку.** Кадри, що чекають понад 0,4 с, скидаються до наступного ключового кадру
+  (картинка на мить застигає, а не відстає), швидкість кодера знижується до тієї, яку мережа справді пропускає, і плавно
+  повертається, коли мережа відпускає. На каналі 300 кбіт/с затримка — 0,2–1 с (раніше 2–6 с).
+- **Наздоганяє плавно:** запас понад 0,2 с — сторінка грає на 15 % швидше; стрибок до краю — лише коли відстала понад 1 с.
+- **Запасний шлях — HLS.** DashCast не запустився, сторінка не відкрилась або картинки нема за 15 с — «Слово» саме показує
+  звичайним потоком HLS (зі звуком). HLS теж став ближчим до ефіру: старт за 3 с від краю, приймач, що відстав, сам
+  перемотується до краю. Вимикач: «Бездротові екрани» → «Живий потік на телевізори».
+- **Живий потік і на телевізорах DLNA та AirPlay.** Той самий телевізор має Chromecast (Android TV / Google TV) — показ
+  через нього, навіть якщо вибрано DLNA чи AirPlay; Samsung (Tizen) і LG (webOS) — жива сторінка у вбудованому браузері
+  телевізора (пультовий протокол, як у Home Assistant; першого разу — «Дозволити» пультом); не вийшло — звичайний DLNA.
+  Закрили браузер на телевізорі — «Слово» бачить це й не забирає екран назад. Адреса «Живий потік зали» — для будь-якого
+  екрана з браузером.
+- **Власний приймач «Church Cast»** (замість заставки DashCast): «Слово» пробує його першим, щойно його зареєструють у
+  Google Cast; сторінка приймача — tools/church-cast/church-cast.html. Адресу сторінки телевізор отримує одразу, ще до
+  запуску потоку, — заставка приймача видна якомога коротше.
+- **Заставка «Church Cast»** з емблемою церкви: поки телевізор підключається, чекає на першу картинку чи перепідключається
+  після обриву — замість чорного екрана; щойно піде картинка, плавно зникає. Написи — мовою програми.
+- У рядку приймача видно затримку («затримка 0,2 с»; для HLS — «≥ N с», бо приймач ще тримає запас), так само у звіті про стан.
+- Виправлено: перехід із DashCast на HLS зривався — закриття старого з'єднання DashCast програма вважала кінцем показу.
+- Один телевізор у переліку кількома назвами (Chromecast і AirPlay чи DLNA): друге підключення вже не перебиває перше —
+  «цей телевізор уже показує — через …».
+
+**English**
+
+- **Chromecast shows the hall live — ≈0.2 s.** The standard Chromecast receiver only plays HLS with seconds of buffer (up to
+  15 s on a TV). Now the TV opens a Slovo page through the open DashCast receiver and plays H.264 frames as soon as they leave
+  the encoder (WebSocket → MSE via jMuxer, the way go2rtc and WebRTC for Home Assistant cast live video). Measured on a real
+  Chromecast TV: 0.21 s, 30 fps, smooth. The live stream has no sound — sound comes from the hall speakers.
+- **Weak Wi-Fi does not build up delay.** Frames waiting longer than 0.4 s are dropped up to the next keyframe, the encoder
+  rate drops to what the network actually carries and ramps back up when it recovers. On a 300 kbit/s link: 0.2–1 s (was 2–6 s).
+- **Smooth catch-up:** more than 0.2 s buffered — the page plays 15 % faster; it jumps to the edge only beyond 1 s.
+- **HLS fallback.** If DashCast does not start, the page does not open or shows no picture within 15 s, Slovo falls back to
+  HLS (with sound). HLS also got closer to live: starts 3 s from the edge, a lagging receiver seeks back to the edge itself.
+  Switch: “Wireless screens” → “Live stream to TVs”.
+- **Live stream on DLNA and AirPlay TVs too.** If the same TV also has Chromecast (Android TV / Google TV), it is used even
+  when DLNA or AirPlay is picked; Samsung (Tizen) and LG (webOS) open the live page in the TV’s built-in browser (remote-control
+  protocol, as in Home Assistant; the first time, press “Allow” on the remote); otherwise regular DLNA. Closing the browser on
+  the TV is detected and the screen is not taken back. A “Live hall stream” address works on any screen with a browser.
+- **Own “Church Cast” receiver** (instead of the DashCast splash): Slovo tries it first as soon as it is registered in
+  Google Cast; the receiver page is tools/church-cast/church-cast.html. The page address is sent right away, before the stream
+  starts, so the receiver splash shows as briefly as possible.
+- **“Church Cast” splash** with the church emblem while the TV connects, waits for the first picture or reconnects after a
+  dropout — instead of a black screen; it fades out as soon as the picture arrives. Texts follow the app language.
+- The receiver row and the status report show the delay (“delay 0.2 s”; for HLS “≥ N s”, since the receiver still buffers).
+- Fixed: falling back from DashCast to HLS failed — the old DashCast connection closing was taken for the end of the show.
+- One TV listed under several names (Chromecast and AirPlay or DLNA): a second connection no longer interrupts the first —
+  “this TV is already showing — via …”.
+
 ## 1.0.10 — захист від слабкого Wi-Fi: швидкість потоку підлаштовується, Miracast — на видноті · weak-Wi-Fi protection
 
 **Українська**

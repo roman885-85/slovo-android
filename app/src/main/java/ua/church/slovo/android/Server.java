@@ -107,6 +107,9 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
 
     /// Адреса сторінки зали для інших пристроїв; порожньо — мережі немає.
     static String address() {
+        // Стенд: адреса, через яку телевізор дістає телефон (посередник на Mac перед емулятором).
+        String pub = Prefs.s("publicAddr", "");
+        if (!pub.isEmpty()) return pub;
         String ip = ip();
         return ip.isEmpty() || port == 0 ? "" : "http://" + ip + ":" + port + "/";
     }
@@ -178,13 +181,13 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
             OutputStream out = new BufferedOutputStream(client.getOutputStream(), 65536);
             // Приймач прийшов по кадр, відео чи потік — у журнал приймачів (шматки HLS не пишемо: їх щосекунди).
             String from = client.getInetAddress().getHostAddress();
-            if (path.equals("/frame.jpg") || path.equals("/media") || path.equals("/live.ts") || path.equals("/live.m3u8")) {
+            if (path.equals("/frame.jpg") || path.equals("/media") || path.equals("/live.ts") || path.equals("/live.m3u8") || path.equals("/tv")) {
                 Outputs.noteRequest(from, first[0], path, headers);
             }
             // Хто дивиться (для «Хто підключений»): сторінка зали, HLS, кадри, MJPEG, пульт.
             {
                 switch (path) {
-                    case "/": case "/index.html": case "/hall": case "/state": case "/frame.png":
+                    case "/": case "/index.html": case "/hall": case "/state": case "/frame.png": case "/tv":
                         // Пульт теж питає /state — його вже записано як пульт.
                         Who.hit("remote".equals(query.get("from")) ? Who.REMOTE : Who.PAGE, from);
                         break;
@@ -243,6 +246,33 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
                 break;
             case "/live.ts":
                 LiveStream.serveHttp(out, client, "HEAD".equals(method), headers);
+                break;
+            case "/tv":
+                // Живий потік зали для телевізора (Chromecast через DashCast): сторінка + кадри по WebSocket.
+                Outputs.tvSeen(client.getInetAddress().getHostAddress());
+                // Написи заставки «Church Cast» — мовою програми.
+                send(out, "200 OK", "text/html; charset=utf-8", new String(asset("tv/tv.html"), StandardCharsets.UTF_8)
+                    .replace("{{connecting}}", html(W.t("Підключаюся до «Слова»…")))
+                    .replace("{{waiting}}", html(W.t("Чекаю на картинку зали…")))
+                    .replace("{{lost}}", html(W.t("Зв'язок із «Словом» перервався — під'єднуюсь знову…")))
+                    .getBytes(StandardCharsets.UTF_8));
+                break;
+            case "/tv-logo.png":
+                // Емблема церкви для заставки «Church Cast» на телевізорі.
+                send(out, "200 OK", "image/png", asset("tv/logo.png"));
+                break;
+            case "/jmuxer.min.js":
+                send(out, "200 OK", "application/javascript", asset("tv/jmuxer.min.js"));
+                break;
+            case "/time":
+                send(out, "200 OK", "text/plain", String.valueOf(System.currentTimeMillis()).getBytes(StandardCharsets.US_ASCII));
+                break;
+            case "/tvstat":
+                Outputs.tvStat(client.getInetAddress().getHostAddress(), query);
+                send(out, "200 OK", "text/plain", new byte[0]);
+                break;
+            case "/live.ws":
+                LiveStream.serveWs(client, headers.get("sec-websocket-key"), out);
                 break;
             case "/live.m3u8": {
                 String list = LiveStream.hlsPlaylist(client.getInetAddress().getHostAddress());
@@ -309,6 +339,27 @@ final class Server implements Stage.Listener, Stage.FocusListener, Media.Listene
                 send(out, "404 Not Found", "text/plain; charset=utf-8", "404".getBytes(StandardCharsets.UTF_8));
                 break;
         }
+    }
+
+    /// Текст для HTML (у тексті й атрибутах).
+    private static String html(String t) {
+        return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, byte[]> assets = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /// Файл із assets (кешується).
+    private static byte[] asset(String name) throws Exception {
+        byte[] b = assets.get(name);
+        if (b != null) return b;
+        try (java.io.InputStream in = App.I.getAssets().open(name)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+            b = o.toByteArray();
+        }
+        assets.put(name, b);
+        return b;
     }
 
     private static void send(OutputStream out, String status, String type, byte[] body) throws Exception {

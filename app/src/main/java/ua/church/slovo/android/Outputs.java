@@ -85,6 +85,11 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         /// Коли востаннє бачили в мережі (0 — цього запуску ще ні).
         long seen;
         String state = "";
+        /// Chromecast, потік зали: скільки секунд екран телевізора відстає від ефіру (-1 — не знаємо); міряє сам приймач.
+        volatile double latency = -1;
+        /// Затримку виміряно від кадру в кодері до екрана (живий потік); інакше — лише відставання приймача HLS від краю
+        /// свого потоку, справжня затримка більша (приймач ще тримає запас).
+        volatile boolean latencyExact;
         Session session;
         /// Miracast: маршрут Android.
         Object route;
@@ -573,7 +578,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         return out;
     }
 
-    private static void changed() {
+    static void changed() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post(Outputs::changed);
             return;
@@ -784,7 +789,28 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         }
         boolean stream = streams(d);
         if (stream) useStream(true);
-        Session s = CAST.equals(d.kind) ? new CastSession(d, stream) : DLNA.equals(d.kind) ? new DlnaSession(d, stream) : new AirPlaySession(d, stream);
+        // Живий потік (≈0,2 с) і для телевізорів, знайдених як DLNA чи AirPlay: той самий телевізор має Chromecast — через
+        // нього; Samsung чи LG — у їхньому браузері; інакше — як уміє сам протокол (секунди запасу).
+        boolean live = stream && LiveTv.on();
+        Device sameCast = live && !CAST.equals(d.kind) ? LiveTv.castOnSameHost(d) : null;
+        // Той самий телевізор уже показує через Chromecast під іншою своєю назвою (Chromecast ↔ DLNA/AirPlay) — друге
+        // підключення лише перебило б перше.
+        if (CAST.equals(d.kind) || sameCast != null) {
+            for (Device o : devices) {
+                if (o != d && o.session instanceof CastSession && o.host.equals(d.host)) {
+                    d.state = W.f("цей телевізор уже показує — через «%s»", o.kind + " " + o.name);
+                    note(d, "той самий телевізор уже показує через " + o.kind + " «" + o.name + "» — друге підключення не роблю");
+                    changed();
+                    return;
+                }
+            }
+        }
+        String brand = live && sameCast == null && DLNA.equals(d.kind) ? LiveTv.brand(d) : "";
+        Session s = CAST.equals(d.kind) ? new CastSession(d, stream, 0)
+            : sameCast != null ? new CastSession(d, stream, sameCast.port > 0 ? sameCast.port : 8009)
+            : !brand.isEmpty() ? new LiveTv.BrowserSession(d, brand, new DlnaSession(d, stream))
+            : DLNA.equals(d.kind) ? new DlnaSession(d, stream) : new AirPlaySession(d, stream);
+        boolean livePage = live && (CAST.equals(d.kind) || sameCast != null || !brand.isEmpty());
         d.session = s;
         d.state = W.t("підключаюся…");
         changed();
@@ -796,11 +822,13 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                     while (!LiveStream.on() && System.currentTimeMillis() < until) Thread.sleep(100);
                     if (!LiveStream.on()) throw new Exception(W.t("потік зали не запустився"));
                     // Перші шматки HLS — ще до того, як приймач їх попросить (Chromecast не чекає довго).
-                    if (!d.kind.equals(DLNA)) {
+                    // Живому потоку шматки HLS не потрібні (лише запасному шляхові, а він почне й сам).
+                    if (!d.kind.equals(DLNA) && !livePage) {
                         until = System.currentTimeMillis() + 10_000;
-                        while (LiveStream.hlsSeconds() < 5 && System.currentTimeMillis() < until) Thread.sleep(200);
+                        while (LiveStream.hlsSeconds() < 3.5 && System.currentTimeMillis() < until) Thread.sleep(200);
                     }
                 }
+                if (sameCast != null) note(d, "той самий телевізор має Chromecast (" + sameCast.name + ") — живий потік через нього");
                 note(d, "підключаюся (" + (stream ? "потік зали" + (DLNA.equals(d.kind) ? (LiveStream.dlnaLive() ? ", живий" : ", звичайний") : "") : mode() == MODE_PAGE ? "сторінка зали" : "кадри й відео") + ") " + d.host + ":" + d.port + (d.model.isEmpty() ? "" : " · " + d.model));
                 s.open();
                 s.push();
@@ -824,7 +852,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
 
     /// Chromecast: з'єднання обірвалось. Приймач сам закрив показ (пультом увімкнули інше) — не відбираємо екран назад;
     /// обрив мережі — підключаємось знову (не більше трьох разів за дві хвилини).
-    private static void lost(Device d, Session s, boolean byReceiver) {
+    static void lost(Device d, Session s, boolean byReceiver) {
         main.post(() -> {
             if (d.session != s) return;
             d.session = null;
@@ -858,7 +886,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
 
     /// З'єднання з приймачем (Chromecast, AirPlay): три спроби — телевізор на слабкому чи перевантаженому Wi-Fi не завжди
     /// відповідає з першого разу («No route to host»); не вийшло — зрозуміле повідомлення замість тексту Java.
-    private static Socket connectLan(Device d, int port) throws Exception {
+    static Socket connectLan(Device d, int port) throws Exception {
         for (int attempt = 1; ; attempt++) {
             Socket s = new Socket();
             try {
@@ -901,7 +929,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
     }
 
     /// Потік зали потрібен, поки хоч один приймач показує потоком.
-    private static void streamIfNeeded() {
+    static void streamIfNeeded() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post(Outputs::streamIfNeeded);
             return;
@@ -910,7 +938,15 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         for (Device d : devices) {
             if (d.session instanceof Streaming && ((Streaming) d.session).streaming()) any = true;
         }
+        // Живий потік відкрито в браузері (`/tv`) без приймача в переліку — теж потрібен.
+        LiveStream l = LiveStream.current();
+        if (l != null && l.wsClients() > 0) any = true;
         useStream(any);
+    }
+
+    /// Сторінка `/tv` під'єдналась по WebSocket — потік зали має йти (браузер будь-якого екрана, телевізор).
+    static void wantStream() {
+        main.post(() -> useStream(true));
     }
 
     private static void useStream(boolean on) {
@@ -1043,6 +1079,50 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         return Server.address() + (hls ? "live.m3u8" : "live.ts");
     }
 
+    // MARK: Живий потік на Chromecast (сторінка /tv через DashCast)
+
+    /// Коли яка адреса востаннє відкрила сторінку `/tv`.
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> tvOpened = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /// Коли яка адреса востаннє прислала замір із живою картинкою (сторінка грає).
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> tvPlaying = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /// Сторінку живого потоку відкрили з адреси `host` (Server).
+    static void tvSeen(String host) { tvOpened.put(host, System.currentTimeMillis()); }
+
+    static boolean tvOpenedSince(String host, long t) { return since(tvOpened, host, t); }
+
+    static boolean tvPlayingSince(String host, long t) { return since(tvPlaying, host, t); }
+
+    /// Чи було щось від приймача після `since`. На стенді (посередник на Mac) адреса не збігається — тоді будь-яка.
+    private static boolean since(java.util.Map<String, Long> seen, String host, long since) {
+        Long at = seen.get(host);
+        if (at != null && at >= since) return true;
+        if (Prefs.s("publicAddr", "").isEmpty()) return false;
+        for (Long t : seen.values()) if (t >= since) return true;
+        return false;
+    }
+
+    /// Заміри сторінки на телевізорі (раз на 2 с): затримка від кадру в кодері до екрана, пропущені кадри.
+    /// Останній замір сторінки (для звіту й стенда).
+    static volatile String tvLast = "";
+
+    static void tvStat(String host, Map<String, String> q) {
+        tvLast = host + " " + new java.util.TreeMap<>(q);
+        double lat;
+        try { lat = Double.parseDouble(q.get("lat")) / 1000.0; } catch (Exception e) { return; }
+        if (lat < 0) return;
+        tvPlaying.put(host, System.currentTimeMillis());
+        boolean stand = !Prefs.s("publicAddr", "").isEmpty();
+        for (Device d : devices) {
+            if (!d.connected || MIRACAST.equals(d.kind) || !(d.host.equals(host) || stand)) continue;
+            boolean show = d.latency < 0 || Math.abs(d.latency - lat) >= 0.05;
+            d.latency = lat;
+            d.latencyExact = true;
+            if (show) main.post(Outputs::changed);
+        }
+    }
+
     /// Увімкнути потік зали (з потоку сесії) і дочекатися, доки він піде; для HLS — ще й перших шматків.
     private static void ensureStream(boolean hls) throws Exception {
         if (!LiveStream.on() || !LiveStream.forReceivers) main.post(() -> useStream(true));
@@ -1051,7 +1131,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         if (!LiveStream.on()) throw new Refused(W.t("потік зали не запустився"));
         if (hls) {
             until = System.currentTimeMillis() + 10_000;
-            while (LiveStream.hlsSeconds() < 5 && System.currentTimeMillis() < until) Thread.sleep(200);
+            while (LiveStream.hlsSeconds() < 3.5 && System.currentTimeMillis() < until) Thread.sleep(200);
         }
     }
 
@@ -1094,6 +1174,11 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
             NS_MEDIA = "urn:x-cast:com.google.cast.media", NS_DASH = "urn:x-cast:com.madmod.dashcast";
         /// Стандартний приймач медіа Google і відкритий приймач «DashCast» (показує будь-яку сторінку).
         private static final String APP_MEDIA = "CC1AD845", APP_PAGE = "84912283";
+        /// Власний приймач «Church Cast» (Google Cast SDK Developer Console; сторінка — tools/church-cast/church-cast.html на
+        /// сайті церкви): одразу показує заставку «Church Cast» з емблемою й переходить на сторінку `/tv` телефона — без
+        /// заставки DashCast. Порожньо — ще не зареєстровано; стенд: `prefs:churchCastApp=…`.
+        static final String APP_CHURCH = "";
+        private static final String NS_CHURCH = "urn:x-cast:ua.church.slovo";
 
         private final Device device;
         private final boolean stream;
@@ -1114,10 +1199,30 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         /// Повторні завантаження після помилки приймача (не більше п'яти за дві хвилини).
         private long retryWindow;
         private int retries;
+        /// Затримка екрана від ефіру: стільки секунд відстає приймач, коли пора перемотати його до ефіру; відстань, на яку
+        /// ставимо його від краю (збільшується, якщо після перемотування він завис на буферизації).
+        private static final double LAG_LIMIT = 7.5;
+        private double edgeMargin = 3;
+        /// Живий потік: сторінка `/tv` через DashCast (~0,2 с) замість HLS у стандартному приймачі (секунди запасу).
+        private volatile boolean live;
+        /// Сторінку відкрито: DashCast віддав екран сторінці, його з'єднання закриється — це не кінець показу.
+        private volatile boolean liveShown;
+        /// Яку програму запущено на приймачі (її з'єднання й беремо).
+        private volatile String wantApp = "";
+        /// Куди слати адресу сторінки: власний приймач «Church Cast» чи DashCast.
+        private String pageNs = NS_DASH;
+        /// Приймач відповів LAUNCH_ERROR — програму не запущено, не чекати.
+        private volatile boolean launchFailed;
+        private long seekAt, bufferingAt;
+        private int lagPolls;
 
-        CastSession(Device d, boolean stream) {
+        /// Порт Chromecast, коли приймач у переліку — DLNA чи AirPlay того самого телевізора (0 — порт самого приймача).
+        private final int castPort;
+
+        CastSession(Device d, boolean stream, int castPort) {
             device = d;
             this.stream = stream;
+            this.castPort = castPort;
         }
 
         @Override
@@ -1126,10 +1231,11 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
         @Override
         public void open() throws Exception {
             page = !stream && Prefs.i("castMode." + device.id, -1) != MODE_FRAMES && mode() == MODE_PAGE;
+            live = stream && Prefs.b("castLive", true);
             SSLContext tls = SSLContext.getInstance("TLS");
             // Chromecast підписує сертифікат сам — перевіряти його нічим; мережа локальна.
             tls.init(null, new TrustManager[] {Discovery.trustAll()}, new SecureRandom());
-            int port = device.port > 0 ? device.port : 8009;
+            int port = castPort > 0 ? castPort : device.port > 0 ? device.port : 8009;
             Socket plain = connectLan(device, port);
             socket = (SSLSocket) tls.getSocketFactory().createSocket(plain, device.host, port, true);
             socket.startHandshake();
@@ -1139,19 +1245,84 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
             reader.setDaemon(true);
             reader.start();
             send(NS_CONNECTION, "receiver-0", new JSONObject().put("type", "CONNECT"));
-            send(NS_RECEIVER, "receiver-0", new JSONObject().put("type", "LAUNCH").put("appId", page ? APP_PAGE : APP_MEDIA).put("requestId", request++));
-            long until = System.currentTimeMillis() + 15000;
-            while (transport.isEmpty() && alive && System.currentTimeMillis() < until) Thread.sleep(100);
-            if (transport.isEmpty()) throw new Exception(W.t("приймач не запустив програму показу"));
-            send(NS_CONNECTION, transport, new JSONObject().put("type", "CONNECT"));
+            if (live) {
+                // Спершу власний приймач «Church Cast» (наша заставка від першої миті), далі DashCast (сторонній,
+                // зі своєю заставкою на мить), а не запустився й він — потік HLS.
+                String church = Prefs.s("churchCastApp", APP_CHURCH);
+                boolean launched = false;
+                if (!church.isEmpty()) {
+                    try {
+                        launch(church);
+                        pageNs = NS_CHURCH;
+                        launched = true;
+                    } catch (Exception e) {
+                        if (!alive) throw e;
+                        note(device, "приймач Church Cast не запустився — пробую DashCast");
+                        transport = "";
+                    }
+                }
+                // Стенд: `prefs:castLiveApp=…` — інший приймач (неіснуючий — перевірити перехід на HLS).
+                if (!launched) try {
+                    String app = Prefs.s("castLiveApp", "");
+                    launch(app.isEmpty() ? APP_PAGE : app);
+                    pageNs = NS_DASH;
+                } catch (Exception e) {
+                    if (!alive) throw e;
+                    note(device, "DashCast не запустився — показую потоком HLS (затримка секунди)");
+                    live = false;
+                    transport = "";
+                }
+            }
+            if (!live) {
+                launch(page ? APP_PAGE : APP_MEDIA);
+                device.state = "";
+            }
             if (page) {
                 send(NS_DASH, transport, new JSONObject().put("url", Server.address() + "?sound=1").put("force", true).put("reload", false));
             }
+            if (live) {
+                long sent = System.currentTimeMillis();
+                String url = Server.address() + "tv";
+                note(device, "живий потік: відкриваю на телевізорі сторінку " + url + (NS_CHURCH.equals(pageNs) ? " (Church Cast)" : " (DashCast)"));
+                // Адресу — одразу: поки потік запускається, на телевізорі вже наша заставка, а не заставка приймача.
+                send(pageNs, transport, new JSONObject().put("url", url).put("force", true).put("reload", false));
+                ensureStream(false);
+                long wait = sent + 15_000;
+                while (alive && !since(tvOpened, device.host, sent) && System.currentTimeMillis() < wait) Thread.sleep(200);
+                String failed = "";
+                if (since(tvOpened, device.host, sent)) {
+                    liveShown = true;
+                    note(device, "сторінку відкрито — чекаю на картинку");
+                    // Сторінка відкрилась, але картинки нема (браузер телевізора не грає H.264 через MSE, потік не дійшов).
+                    wait = System.currentTimeMillis() + 15_000;
+                    while (alive && !since(tvPlaying, device.host, sent) && System.currentTimeMillis() < wait) Thread.sleep(200);
+                    if (!since(tvPlaying, device.host, sent)) failed = "сторінка відкрилась, але картинки за 15 с нема";
+                } else {
+                    failed = "сторінку не відкрито за 15 с";
+                }
+                if (!alive) throw new Exception(W.t("з'єднання закрито"));
+                if (failed.isEmpty()) {
+                    note(device, "живий потік іде");
+                } else {
+                    // Телевізор не показав живий потік — показуємо звичайним потоком HLS.
+                    note(device, failed + " — показую потоком HLS (затримка секунди)");
+                    live = false;
+                    liveShown = false;
+                    transport = "";
+                    launch(APP_MEDIA);
+                    device.state = "";
+                }
+            }
             Thread beat = new Thread(() -> {
+                int tick = 0;
                 while (alive) {
                     try {
-                        Thread.sleep(5000);
-                        send(NS_HEARTBEAT, "receiver-0", new JSONObject().put("type", "PING"));
+                        Thread.sleep(1000);
+                        tick++;
+                        if (tick % 5 == 0) send(NS_HEARTBEAT, "receiver-0", new JSONObject().put("type", "PING"));
+                        // Раз на 3 с питаємо, де приймач у потоці: з цього видно справжню затримку й можна перемотати до ефіру.
+                        if (tick % 3 == 0 && (stream || borrowed) && mediaSession >= 0 && !transport.isEmpty())
+                            send(NS_MEDIA, transport, new JSONObject().put("type", "GET_STATUS").put("mediaSessionId", mediaSession).put("requestId", request++));
                     } catch (Exception e) {
                         alive = false;
                     }
@@ -1167,7 +1338,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
             if (page) return;   // сторінка зали оновлюється сама
             if (stream) {
                 // Потік зали один на весь показ: що б не змінилось у залі, він це вже несе.
-                if (!loaded.isEmpty()) return;
+                if (live || !loaded.isEmpty()) return;
                 loaded = streamUrl(true);
                 JSONObject media = new JSONObject().put("contentId", loaded).put("contentUrl", loaded)
                     .put("contentType", "application/x-mpegURL").put("streamType", "LIVE")
@@ -1228,6 +1399,51 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
             } catch (Exception ignored) { }
             alive = false;
             try { if (socket != null) socket.close(); } catch (Exception ignored) { }
+        }
+
+        /// Запустити на приймачі програму `app` і під'єднатися до неї.
+        private void launch(String app) throws Exception {
+            wantApp = app;
+            launchFailed = false;
+            send(NS_RECEIVER, "receiver-0", new JSONObject().put("type", "LAUNCH").put("appId", app).put("requestId", request++));
+            long until = System.currentTimeMillis() + 15000;
+            while (transport.isEmpty() && alive && !launchFailed && System.currentTimeMillis() < until) Thread.sleep(100);
+            if (transport.isEmpty()) throw new Exception(W.t("приймач не запустив програму показу"));
+            send(NS_CONNECTION, transport, new JSONObject().put("type", "CONNECT"));
+        }
+
+        /// Затримка екрана за станом приймача: кінець «живого вікна» мінус те місце, яке він зараз показує. Приймач Chromecast сам
+        /// накопичує запас і не наздоганяє ефір (15 с і більше) — тож, коли відстає понад межу, перемотуємо до ефіру.
+        private void lag(JSONObject status, String player) {
+            JSONObject range = status.optJSONObject("liveSeekableRange");
+            if (range == null || !range.has("end") || !status.has("currentTime")) return;
+            double end = range.optDouble("end"), at = status.optDouble("currentTime");
+            if (Double.isNaN(end) || Double.isNaN(at) || end <= 0) return;
+            double lag = Math.max(0, end - at);
+            if (!"PLAYING".equals(player)) {
+                lagPolls = 0;
+                return;
+            }
+            device.latency = lag;
+            device.latencyExact = false;
+            changed();
+            long now = System.currentTimeMillis();
+            if (lag <= LAG_LIMIT) {
+                lagPolls = 0;
+                return;
+            }
+            // Двічі підряд (≈6 с) і не частіше, ніж раз на 25 с: кожне перемотування — коротка пауза на буферизацію.
+            if (++lagPolls < 2 || now - seekAt < 25_000) return;
+            // Після попереднього перемотування завис на буферизації — наступного разу ставимо його далі від краю.
+            if (bufferingAt > seekAt && seekAt > 0 && bufferingAt - seekAt < 12_000) edgeMargin = Math.min(9, edgeMargin + 1.5);
+            seekAt = now;
+            lagPolls = 0;
+            double to = Math.max(range.optDouble("start", 0), end - edgeMargin);
+            note(device, "затримка " + Math.round(lag) + " с — перемотую до ефіру (запас " + edgeMargin + " с)");
+            try {
+                send(NS_MEDIA, transport, new JSONObject().put("type", "SEEK").put("mediaSessionId", mediaSession)
+                    .put("requestId", request++).put("currentTime", to).put("resumeState", "PLAYBACK_START"));
+            } catch (Exception ignored) { }
         }
 
         /// Приймач не зміг показати (мережа, запас потоку вичерпано) — завантажити ще раз, а не лишати порожній екран.
@@ -1298,7 +1514,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                     if (length <= 0 || length > 1 << 20) break;
                     byte[] data = new byte[length];
                     in.readFully(data);
-                    String namespace = "", payload = "";
+                    String namespace = "", payload = "", source = "";
                     int at = 0;
                     while (at < data.length) {
                         int tag = data[at++] & 0xFF, field = tag >> 3, wire = tag & 7;
@@ -1315,13 +1531,14 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                             if (at + n > data.length) break;
                             String value = new String(data, at, n, StandardCharsets.UTF_8);
                             at += n;
-                            if (field == 4) namespace = value;
+                            if (field == 2) source = value;
+                            else if (field == 4) namespace = value;
                             else if (field == 6) payload = value;
                         } else {
                             break;
                         }
                     }
-                    handle(namespace, payload);
+                    handle(namespace, payload, source);
                 }
             } catch (Exception ignored) {
             } finally {
@@ -1330,7 +1547,7 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
             }
         }
 
-        private void handle(String namespace, String payload) {
+        private void handle(String namespace, String payload, String source) {
             try {
                 if (payload.isEmpty()) return;
                 JSONObject o = new JSONObject(payload);
@@ -1340,10 +1557,19 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                 } else if ("RECEIVER_STATUS".equals(type)) {
                     JSONObject status = o.optJSONObject("status");
                     JSONArray apps = status == null ? null : status.optJSONArray("applications");
+                    boolean pageRuns = false;
                     for (int i = 0; apps != null && i < apps.length(); i++) {
                         JSONObject app = apps.getJSONObject(i);
                         String id = app.optString("appId");
-                        if (id.equals(APP_MEDIA) || id.equals(APP_PAGE)) transport = app.optString("transportId");
+                        if (id.equals(APP_PAGE) || id.equals(wantApp)) pageRuns = true;
+                        if (!liveShown && id.equals(wantApp)) transport = app.optString("transportId");
+                    }
+                    // Живий потік: на телевізорі запустили інше (чи вимкнули показ) — це кінець, не обрив.
+                    if (live && liveShown && status != null && !pageRuns) {
+                        note(device, "на телевізорі закрили живий потік");
+                        endedByReceiver = true;
+                        alive = false;
+                        try { socket.close(); } catch (Exception ignored) { }
                     }
                 } else if ("MEDIA_STATUS".equals(type)) {
                     JSONArray status = o.optJSONArray("status");
@@ -1352,7 +1578,9 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                         mediaSession = first.optInt("mediaSessionId", mediaSession);
                         String player = first.optString("playerState"), idle = first.optString("idleReason");
                         if (!player.equals(lastPlayer) || !idle.isEmpty()) note(device, "стан: " + player + (idle.isEmpty() ? "" : " (" + idle + ")"));
+                        if ("BUFFERING".equals(player) && !"BUFFERING".equals(lastPlayer)) bufferingAt = System.currentTimeMillis();
                         lastPlayer = player;
+                        if (stream || borrowed) lag(first, player);
                         if ("ERROR".equals(idle)) {
                             device.state = W.t("Chromecast не зміг це відтворити");
                             changed();
@@ -1373,8 +1601,16 @@ final class Outputs implements Stage.Listener, Stage.FocusListener, Media.Listen
                     }
                     if ("LOAD_FAILED".equals(type)) retry(type);
                 } else if ("LAUNCH_ERROR".equals(type)) {
+                    launchFailed = true;
                     note(device, "LAUNCH_ERROR " + payload);
                     device.state = W.t("приймач не запустив програму показу");
+                } else if ("CLOSE".equals(type) && !source.isEmpty() && !source.equals("receiver-0") && !source.equals(transport)
+                    && !(live && liveShown)) {
+                    // Закрилось з'єднання програми, яку ми вже замінили (DashCast → HLS) — показ триває.
+                    note(device, "закрито попереднє з'єднання " + source + " — показ триває");
+                } else if ("CLOSE".equals(type) && live && liveShown) {
+                    // DashCast віддав екран сторінці живого потоку й закрив своє з'єднання — показ триває.
+                    note(device, "DashCast передав екран сторінці (з'єднання сторінки закрито — це нормально)");
                 } else if ("CLOSE".equals(type)) {
                     endedByReceiver = true;
                     alive = false;

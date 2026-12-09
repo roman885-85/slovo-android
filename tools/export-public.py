@@ -32,6 +32,8 @@ FORBIDDEN = [
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"\bgsk_[A-Za-z0-9]{20,}"),
 ]
+# Публічні адреси авторів сторонніх бібліотек у їхніх ліцензіях (рядок авторського права MIT прибирати не можна).
+ALLOWED = {"cse.samir@gmail.com"}  # jMuxer, app/src/main/assets/jmuxer_license.txt
 # Файли, що створюються збіркою документації, а не git, — теж іде (PDF і HTML інструкцій).
 EXTRA = ["docs/Як користуватись.html", "docs/Як користуватись.pdf", "docs/Опис програми.html", "docs/Опис програми.pdf"]
 
@@ -58,9 +60,10 @@ def main():
         if b"\0" not in data[:4096]:
             text = data.decode("utf-8", errors="replace")
             for p in FORBIDDEN:
-                m = p.search(text)
-                if m:
-                    problems.append("%s: «%s»" % (f, m.group(0)))
+                for m in p.finditer(text):
+                    if m.group(0).lower() not in ALLOWED:
+                        problems.append("%s: «%s»" % (f, m.group(0)))
+                        break
         dst = os.path.join(target, f)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst)

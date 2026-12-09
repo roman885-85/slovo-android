@@ -186,7 +186,7 @@ final class OutputsPanel extends Panel {
         String[] names = {
             W.t("Кадри й відео — слайди за мить, але без ефектів; YouTube — потоком"),
             W.t("Сторінку зали — лише Chromecast, через відкритий приймач DashCast"),
-            W.t("Потік зали (типово) — усе, що бачить зал: ефекти, тло, відео, YouTube, звук; затримка 3–8 с"),
+            W.t("Потік зали (типово) — усе, що бачить зал: ефекти, тло, відео, YouTube; на Chromecast — живий, ≈0,2 с"),
         };
         Ui.pick(c, W.t("Що показують приймачі"), names, Outputs.mode(), i -> {
             Prefs.put("castMode", i);
@@ -256,6 +256,10 @@ final class OutputsPanel extends Panel {
             if (!Outputs.castSettings()) Ui.info(a, W.t("Miracast"), W.t("На цьому пристрої немає вікна бездротового екрана. На Samsung — «Smart View» у шторці; на Pixel Miracast немає — беріть Chromecast."));
         });
         f.note(W.t("«Слово» само не бачить екранів Miracast: Android дозволяє шукати їх лише власному вікну («Трансляція», «Smart View», «Бездротовий екран»). Виберіть там телевізор — і зал піде на нього живою плавною картинкою, без роутера й слабкого Wi-Fi. Телевізор має вміти Miracast (у багатьох Android TV його немає)."));
+
+        // Chromecast: живий потік (сторінка через DashCast, ~0,2 с) чи HLS у стандартному приймачі (секунди запасу, зі звуком).
+        f.toggle(R.drawable.ic_cast, W.t("Живий потік на телевізори (≈0,2 с)"), "castLive", true, Outputs::modeChanged);
+        f.note(W.t("Телевізор відкриває сторінку «Слова» й грає кадри одразу, як вони виходять, — затримка близько 0,2 с, плавно, без накопичення. Chromecast — через приймач DashCast; телевізор, знайдений як DLNA чи AirPlay, — через Chromecast того самого телевізора, а Samsung і LG — у їхньому браузері (перший раз дозвольте «Слову» пультом). Звуку в живому потоці немає (звук — із колонок зали). Не вийшло за 15–20 с — «Слово» саме покаже звичайним потоком (зі звуком, затримка секунди). Вимкнено — завжди звичайний потік."));
 
         f.heading(W.t("Знайдено в мережі"));
         f.row(R.drawable.ic_refresh, Outputs.scanning ? W.t("Шукаю…") : W.t("Шукати знову"), () -> {
@@ -343,7 +347,9 @@ final class OutputsPanel extends Panel {
         if (!d.model.isEmpty() && !d.model.equals(d.name)) b.append(" · ").append(d.model);
         if (!d.host.isEmpty() && !d.kind.equals(Outputs.MIRACAST)) b.append(" · ").append(d.host);
         String state;
-        if (d.connected) state = d.state.isEmpty() ? W.t("показує зал") : d.state;
+        if (d.connected) state = (d.state.isEmpty() ? W.t("показує зал") : d.state)
+            + (d.latency >= 0 && d.state.isEmpty() ? " · " + W.t("затримка") + (d.latencyExact ? " " : " ≥ ") + (d.latency < 10
+                ? String.format(java.util.Locale.ROOT, "%.1f", d.latency).replace('.', ',') : String.valueOf(Math.round(d.latency))) + " " + W.t("с") : "");
         else if (!d.state.isEmpty()) state = d.state;
         else if (d.seen == 0 && d.remembered) state = W.t("знайомий, зараз не видно в мережі");
         else state = W.t("торкніться, щоб показувати");
@@ -404,6 +410,7 @@ final class OutputsPanel extends Panel {
         } else {
             address(f, "http", Server.port(), "/", R.drawable.ic_link, W.t("Сторінка зали"));
             address(f, "http", Server.port(), "/remote", R.drawable.ic_copy, W.t("Пульт у браузері"));
+            address(f, "http", Server.port(), "/tv", R.drawable.ic_media, W.t("Живий потік зали (≈0,2 с, без звуку)"));
             f.note(W.f("Відкрийте адресу сторінки зали в браузері будь-якого пристрою в тій самій мережі: смарт-телевізор, ноутбук біля проектора, планшет, джерело «Браузер» в OBS для трансляції. Адреса з ім'ям (%s) не змінюється, коли роутер видасть пристрою іншу цифрову адресу; старі пристрої імен .local не знають — для них цифрова. Дотик до рядка копіює адресу.", Names.host().isEmpty() ? Names.device() + ".local" : Names.host()));
         }
         noBg(f, Keying.WEB, W.t("Сторінка зали без фону (прозора)"), true);

@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Church Cast</title>
+<!-- Власний приймач Chromecast «Church Cast» для «Слова» (замість стороннього DashCast).
+     Реєструється в Google Cast SDK Developer Console як Custom Receiver з адресою цієї сторінки (лише https),
+     наприклад https://baptist.com.ua/church-cast.html; емблема — /images/logo-emblem.png того самого сайту.
+     Від першої миті показує заставку «Church Cast», чекає від «Слова» повідомлення {url} у просторі
+     urn:x-cast:ua.church.slovo і переходить на ту сторінку телефона (http://…/tv — живий потік зали ≈0,2 с).
+     Перехід верхньої сторінки з https на http дозволено (вбудувати http у https — ні), так само робить DashCast. -->
+<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#03060c;overflow:hidden;cursor:none}
+#s{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:radial-gradient(ellipse at 50% 40%,#1c2f52 0%,#0b1424 55%,#03060c 100%);
+  font-family:Roboto,'Google Sans',Arial,sans-serif;color:#fff}
+#s img{height:36vh;filter:drop-shadow(0 1.2vh 3vh rgba(0,0,0,.55));animation:in 1.2s ease both}
+#s .n{margin-top:4.5vh;font-size:8vh;font-weight:300;letter-spacing:.12em;animation:in 1.2s .15s ease both}
+#s .n b{font-weight:500;color:#ffb100}
+#s .t{margin-top:2.6vh;font-size:2.8vh;color:#a9bcd9;letter-spacing:.03em;min-height:3.4vh;animation:in 1.2s .3s ease both}
+#s .p{margin-top:3vh;display:flex;gap:1.4vh}
+#s .p i{width:1.3vh;height:1.3vh;border-radius:50%;background:#ffb100;opacity:.25;animation:p 1.4s infinite ease-in-out}
+#s .p i:nth-child(2){animation-delay:.2s}#s .p i:nth-child(3){animation-delay:.4s}
+@keyframes p{0%,100%{opacity:.2;transform:scale(.8)}40%{opacity:1;transform:scale(1.1)}}
+@keyframes in{from{opacity:0;transform:translateY(2vh)}to{opacity:1;transform:none}}
+</style></head>
+<body>
+<div id="s"><img src="/images/logo-emblem.png" alt=""><div class="n">Church <b>Cast</b></div><div class="t" id="st">Підключаюся до «Слова»…</div><div class="p"><i></i><i></i><i></i></div></div>
+<script>
+'use strict';
+const NS = 'urn:x-cast:ua.church.slovo';
+const st = document.getElementById('st');
+const ctx = cast.framework.CastReceiverContext.getInstance();
+ctx.addCustomMessageListener(NS, e => {
+  const url = e.data && e.data.url;
+  // Лише адреси в локальній мережі (телефон зі «Словом»): http(s)://<приватна адреса>[:порт]/…
+  if (typeof url === 'string' && /^https?:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)[0-9.]+(:\d+)?\//.test(url)) {
+    st.textContent = 'Відкриваю живий потік…';
+    location.href = url;
+  }
+});
+const opts = new cast.framework.CastReceiverOptions();
+opts.customNamespaces = { [NS]: cast.framework.system.MessageType.JSON };
+opts.disableIdleTimeout = true;
+opts.skipPlayersLoad = true;
+opts.maxInactivity = 3600;
+ctx.start(opts);
+</script></body></html>

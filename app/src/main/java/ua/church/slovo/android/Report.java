@@ -40,14 +40,15 @@ final class Report {
         LiveStream l = LiveStream.current();
         b.append("Потік H.264: ").append(l == null ? "вимкнено" : l.width + "×" + l.height + " " + l.fps + " к/с, межа " + l.kbps + " кбіт/с, кодер зараз " + l.rateNow() + ", віддається "
             + l.kbpsNow() + "; кодер " + l.encoder() + "; затримка кодера (сер./найб.) " + l.encoderLag() + " мс; відеокарта чекала (кодер/NDI) " + Program.waits() + " мс; RTSP " + l.rtspClients()
-            + ", SRT " + l.srtClients() + ", HTTP " + l.httpClients() + "; RTSP по UDP: " + (RtspServer.udpAllowed() ? "так" : "ні (лише TCP)")
+            + ", SRT " + l.srtClients() + ", HTTP " + l.httpClients() + ", живий для телевізора (WebSocket) " + l.wsClients() + "; RTSP по UDP: " + (RtspServer.udpAllowed() ? "так" : "ні (лише TCP)")
             + (l.problems().isEmpty() ? "" : "; проблеми: " + l.problems()) + "; звук: " + l.soundState()).append('\n');
         b.append("Звук програми: ").append(SoundTap.state()).append('\n');
         b.append("Приймачі: режим ").append(Outputs.mode()).append("; ").append(Outputs.summary()).append('\n');
         for (Outputs.Device d : Outputs.devices) {
             b.append("  ").append(d.kind).append(" «").append(d.name).append("» ").append(d.model).append(d.connected ? " [показує]" : "")
-                .append(d.state.isEmpty() ? "" : " — " + d.state).append('\n');
+                .append(d.state.isEmpty() ? "" : " — " + d.state).append(d.latency >= 0 && d.connected ? (d.latencyExact ? "; затримка екрана від ефіру " : "; відставання HLS від краю потоку (справжня затримка більша) ") + String.format(java.util.Locale.ROOT, "%.2f", d.latency) + " с" : "").append('\n');
         }
+        if (!Outputs.tvLast.isEmpty()) b.append("Живий потік на телевізорі (останній замір сторінки): ").append(Outputs.tvLast).append('\n');
         String[] journal = Outputs.journalText().split("\n");
         b.append("Журнал приймачів (останнє):\n");
         for (int i = Math.max(0, journal.length - 40); i < journal.length; i++) b.append("  ").append(journal[i]).append('\n');
